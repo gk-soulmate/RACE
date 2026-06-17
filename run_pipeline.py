@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import argparse
 import json
 import os
 import re
@@ -14,15 +13,19 @@ if __package__ is None or __package__ == "":
 
 from RACE.artifacts import HomographyArtifactLoader
 from RACE.runtime import GOPOrchestrator, OnlineProposalGenerator, ProposalMatcher
-from RACE.detector import Yolo11TRTDetector
+from RACE.detect_infer import Yolo11TRTDetector
 from RACE.core import set_bin_size
+from RACE.config import (
+    BIN_AREA_256_256,
+    BIN_AREA_640_360,
+    THROUGHPUT_TAIL_FRAMES,
+    format_run_config,
+    normalize_run_args,
+    parse_args,
+)
 from RACE.sr_model.sr_batch_infer import SRBatchInfer
-
-
-BIN_AREA_640_360 = 640 * 360
-BIN_AREA_256_256 = 256 * 256
-SUPPORTED_SR_BATCH_SIZES = (1, 2, 3, 4, 5, 6, 7, 8)
-THROUGHPUT_TAIL_FRAMES = 1500
+from RACE.runtime.output import run_detection_eval_if_requested, write_run_summary
+from RACE.runtime.timing import summarize_tail_frame_latency, summarize_tail_throughput
 
 
 class MultiBatchSRRunner:
@@ -61,23 +64,6 @@ class MultiBatchSRRunner:
         for runner in self.runners.values():
             runner.close()
         self.runners.clear()
-
-
-def parse_batch_sizes(raw: str) -> tuple[int, ...]:
-    values = tuple(int(item.strip()) for item in raw.split(",") if item.strip())
-    if not values or any(value <= 0 for value in values):
-        raise argparse.ArgumentTypeError("batch sizes must be positive integers, e.g. 1,2,4,8")
-    return values
-
-
-def parse_class_ids(raw: str) -> tuple[int, ...] | None:
-    value = raw.strip()
-    if not value or value.lower() in {"all", "none", "*"}:
-        return None
-    class_ids = tuple(int(item.strip()) for item in value.split(",") if item.strip())
-    if not class_ids or any(class_id < 0 for class_id in class_ids):
-        raise argparse.ArgumentTypeError("class ids must be non-negative integers, e.g. 2,5,7 or all")
-    return tuple(sorted(set(class_ids)))
 
 
 def infer_engine_map(sr_model_path: str, batch_sizes: tuple[int, ...]) -> dict[int, str]:
@@ -129,163 +115,13 @@ def load_batch_latency_ms(latency_json_path: str) -> dict[int, float]:
     return latency_by_batch
 
 
-def summarize_tail_throughput(summaries: list[dict], *, tail_frames: int = THROUGHPUT_TAIL_FRAMES) -> dict[str, float | int]:
-    """Aggregate the last `tail_frames` into the summary throughput counters."""
-
-    if not summaries:
-        return {
-            "gops": 0,
-            "frames": 0,
-            "camera_frames": 0,
-            "cpu_seconds": 0.0,
-            "gpu_seconds": 0.0,
-            "overlap_seconds": 0.0,
-            "sequential_seconds": 0.0,
-            "transfer_stage_seconds": 0.0,
-            "transfer_frame_copy_seconds": 0.0,
-            "transfer_compare_seconds": 0.0,
-            "video_fps_overlap": 0.0,
-            "video_fps_sequential": 0.0,
-        }
-
-    max_frame_id = max(int(frame_id) for summary in summaries for frame_id in summary.get("frame_ids", []))
-    cutoff_frame_id = max_frame_id - int(tail_frames) + 1
-    selected = [
-        summary for summary in summaries
-        if summary.get("frame_ids") and max(int(frame_id) for frame_id in summary["frame_ids"]) >= cutoff_frame_id
-    ]
-
-    frame_count = sum(
-        sum(1 for frame_id in summary.get("frame_ids", []) if int(frame_id) >= cutoff_frame_id)
-        for summary in selected
-    )
-    camera_frame_count = sum(int(summary.get("detect_input_count", 0)) for summary in selected)
-    cpu_seconds = 0.0
-    gpu_seconds = 0.0
-    transfer_stage_seconds = 0.0
-    transfer_frame_copy_seconds = 0.0
-    for summary in selected:
-        frame_stage_seconds = float(summary.get("detect_frame_cpu_stage_seconds", 0.0))
-        frame_gpu_copy_seconds = (
-            float(summary.get("detect_frame_h2d_seconds", 0.0))
-            + float(summary.get("detect_frame_gpu_convert_seconds", 0.0))
-        )
-        transfer_stage_seconds += frame_stage_seconds
-        transfer_frame_copy_seconds += frame_gpu_copy_seconds
-        cpu_seconds += (
-            float(summary.get("cpu_total_seconds", 0.0))
-            + frame_stage_seconds
-        )
-        gpu_seconds += (
-            frame_gpu_copy_seconds
-            + float(summary.get("sr_seconds", 0.0))
-            + float(summary.get("detect_blend_seconds", 0.0))
-            + float(summary.get("detect_seconds", 0.0))
-        )
-    # Current worker mode overlaps next-GOP proposal with this main-thread path,
-    # but finalize/stage/GPU are still serialized for each GOP.
-    overlap_seconds = cpu_seconds + gpu_seconds
-    sequential_seconds = cpu_seconds + gpu_seconds
-    transfer_compare_seconds = transfer_frame_copy_seconds
-
-    return {
-        "gops": len(selected),
-        "frames": frame_count,
-        "camera_frames": camera_frame_count,
-        "cutoff_frame_id": cutoff_frame_id,
-        "cpu_seconds": cpu_seconds,
-        "gpu_seconds": gpu_seconds,
-        "overlap_seconds": overlap_seconds,
-        "sequential_seconds": sequential_seconds,
-        "transfer_stage_seconds": transfer_stage_seconds,
-        "transfer_frame_copy_seconds": transfer_frame_copy_seconds,
-        "transfer_compare_seconds": transfer_compare_seconds,
-        "video_fps_overlap": float(frame_count) / overlap_seconds if overlap_seconds > 0 else 0.0,
-        "video_fps_sequential": float(frame_count) / sequential_seconds if sequential_seconds > 0 else 0.0,
-    }
-
-
-def parse_args() -> argparse.Namespace:
-    parser = argparse.ArgumentParser(description="RACE GOP runtime pipeline")
-    parser.add_argument("--video_dir", required=True)
-    parser.add_argument("--homography_artifact", required=True)
-    parser.add_argument(
-        "--proposal_artifact",
-        default=None,
-        help="Optional output path to save online-generated proposal cache for debugging.",
-    )
-    parser.add_argument("--sr_model", required=True)
-    parser.add_argument("--det_model", required=True)
-    parser.add_argument(
-        "--sr_latency_json",
-        default="RACE/output_runtime_sr_batch_256/sr_latency.json",
-        help="Benchmark JSON with mean SR latency per batch size. Used only with --sr_launch_policy profile.",
-    )
-    parser.add_argument(
-        "--sr_launch_policy",
-        choices=("exact", "profile"),
-        default="exact",
-        help="exact runs one engine matching the actual SR bin count; profile uses latency JSON to split batches.",
-    )
-    parser.add_argument("--output_dir", default="RACE/output_runtime")
-    parser.add_argument(
-        "--disable_save_outputs",
-        action="store_true",
-        help="Disable saving SR bin images and visualization frames for profiling.",
-    )
-    parser.add_argument("--gop", type=int, default=10)
-    parser.add_argument(
-        "--num_bins",
-        type=int,
-        default=4,
-        help="Deprecated compatibility flag. Packing now opens bins on demand.",
-    )
-    parser.add_argument(
-        "--max_sr_bins",
-        type=int,
-        default=8,
-        help="Maximum number of SR bins admitted per GOP. Use 0 to disable the budget.",
-    )
-    parser.add_argument("--bin_width", type=int, default=256)
-    parser.add_argument("--bin_height", type=int, default=256)
-    parser.add_argument(
-        "--sr_batch_sizes",
-        type=parse_batch_sizes,
-        default=SUPPORTED_SR_BATCH_SIZES,
-        help="Comma-separated SR batch sizes to load, e.g. 1,2,4,8.",
-    )
-    parser.add_argument(
-        "--disable_cross_camera_dedup",
-        action="store_true",
-        help="Run the object-level no-dedup baseline: each proposal is enhanced independently.",
-    )
-    parser.add_argument("--conf_thresh", type=float, default=0.5)
-    parser.add_argument(
-        "--class_ids",
-        type=parse_class_ids,
-        default=(2, 5, 7),
-        help="Comma-separated detector COCO class ids to keep. Use `all` to disable class filtering.",
-    )
-    return parser.parse_args()
- 
-
 def main() -> None:
     """CLI entry point that wires artifacts, TRT engines, and the GOP runtime."""
 
-    args = parse_args()
+    args = normalize_run_args(parse_args())
     os.makedirs(args.output_dir, exist_ok=True)
     set_bin_size(args.bin_width, args.bin_height)
-    print(
-        "[RACE Config] "
-        f"bin_size={args.bin_width}x{args.bin_height} "
-        f"sr_batch_sizes={list(args.sr_batch_sizes)} "
-        f"sr_launch_policy={args.sr_launch_policy} "
-        f"sr_model={args.sr_model} "
-        f"det_conf={args.conf_thresh} "
-        f"det_class_ids={args.class_ids if args.class_ids is not None else 'all'} "
-        "frame_transfer=direct",
-        flush=True,
-    )
+    print(format_run_config(args), flush=True)
 
     homography_loader = HomographyArtifactLoader.from_file(args.homography_artifact)
     matcher = ProposalMatcher(homography_loader)
@@ -334,7 +170,15 @@ def main() -> None:
         save_outputs=not args.disable_save_outputs,
         detection_device="cuda",
         sr_device="cuda",
-        cross_camera_dedup=not args.disable_cross_camera_dedup,
+        cross_camera_dedup=args.baseline == "race",
+        baseline_mode=args.baseline,
+        regenhance_mb_size=args.regenhance_mb_size,
+        regenhance_sr_batch_size=args.regenhance_sr_batch_size,
+        detector_batch_size=(
+            args.regenhance_sr_batch_size
+            if args.baseline == "regenhance_static" else None
+        ),
+        latency_fps=args.latency_fps,
     )
 
     try:
@@ -436,7 +280,6 @@ def main() -> None:
         print(
             "[RACE Summary Transfer Tail] "
             "mode=direct "
-            f"stage={float(throughput['transfer_stage_seconds']) * 1000.0:.3f}ms "
             f"frame_copy={float(throughput['transfer_frame_copy_seconds']) * 1000.0:.3f}ms "
             f"compare_time={float(throughput['transfer_compare_seconds']) * 1000.0:.3f}ms"
         )
@@ -445,6 +288,32 @@ def main() -> None:
             f"sequential_time={float(throughput['sequential_seconds']) * 1000.0:.3f}ms "
             f"video_fps={float(throughput['video_fps_sequential']):.2f}"
         )
+        latency = summarize_tail_frame_latency(
+            orchestrator.frame_latency_records,
+            tail_frames=THROUGHPUT_TAIL_FRAMES,
+        )
+        print(
+            "[RACE Summary Main-Path Latency Tail] "
+            f"tail_frames={THROUGHPUT_TAIL_FRAMES} "
+            f"cutoff_frame={int(latency['cutoff_frame_id'])} "
+            f"frames={int(latency['frames'])} "
+            f"camera_frames={int(latency['camera_frames'])} "
+            f"main_path_p50={float(latency['frame_p50_ms']):.3f}ms "
+            f"main_path_p95={float(latency['frame_p95_ms']):.3f}ms "
+            f"main_path_p99={float(latency['frame_p99_ms']):.3f}ms"
+        )
+        print(
+            "[RACE Summary Latency Breakdown Tail] "
+            f"cpu_postprocess_p95={float(latency['cpu_postprocess_p95_ms']):.3f}ms "
+            f"ready_p50={float(latency['ready_p50_ms']):.3f}ms "
+            f"ready_p95={float(latency['ready_p95_ms']):.3f}ms "
+            f"ready_p99={float(latency['ready_p99_ms']):.3f}ms "
+            f"gop_wait_p95={float(latency['gop_wait_p95_ms']):.3f}ms "
+            f"logical_gop_p95={float(latency['logical_gop_p95_ms']):.3f}ms "
+            f"wall_p95={float(latency['wall_p95_ms']):.3f}ms"
+        )
+        eval_csv_path = run_detection_eval_if_requested(args)
+        write_run_summary(args, eval_csv_path)
     finally:
         try:
            cuda.Context.synchronize()
@@ -464,3 +333,4 @@ def main() -> None:
 
 if __name__ == "__main__":
     main()
+    

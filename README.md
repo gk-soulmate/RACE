@@ -20,13 +20,13 @@ RegenHance 以 16×16 MB 为单位进行重要区域增强，而 **RACE 以 obje
 ## 具体做法
 
 1. 基于 AI City 数据集中的 4 路摄像头 video stream 进行实验,路经在./dataset_preprocessing/aligned_videos_640/c00x_aligned.avi
-2. 在线运行 background subtraction 提取 proposal（主系统在 `run_pipeline.py` / `runtime.py` 中完成）
+2. 在线运行 background subtraction 提取 proposal（主系统在 `run_pipeline.py` / `runtime/orchestrator.py` 中完成）
 3. 利用离线标定得到的 pairwise homography 参数，对在线 proposal 做**跨摄像头目标匹配**
 
 <!-- 第1-3步骤由于目前我们还没有实现物理坐标匹配的机制，所以直接用数据集的ground truth代替来判断，然后打通pipeline -->
 <!-- ground truth在dataset_preprocessing/aligned_gt_640下面，ground_truth文件中的每一行表示frame_id, object_id, x, y, w, h, 1, -1, -1, -1 -->
 
-后续在线运行时主链路在 `run_pipeline.py` 中，评估和实验脚本统一复用 `core.py` / `runtime.py` 中的公共算子，不再单独维护旧版单帧 pipeline
+后续在线运行时主链路在 `run_pipeline.py` 中，评估和实验脚本统一复用 `core.py` / `runtime/orchestrator.py` 中的公共算子，不再单独维护旧版单帧 pipeline
 4. 对于匹配为同一目标的多个 view，先选择合适的视角，视角选择基于 $v^*$：
 $$
 s(v) = \log\!\left(\frac{\text{obj\_size}(v)}{\text{img\_size}} + \epsilon\right) \tag{4}
@@ -193,7 +193,7 @@ After placing object $o$ into a free rectangle, RACE splits every overlapped fre
 
 7. pakcing之后进行SR，SR复用sr_model/sr_batch_infer.py
 
-8. SR之后的图像进行blending回原图，然后进行检测，检测部分调用 `RACE/detector.py`
+8. SR之后的图像进行blending回原图，然后进行检测，检测部分调用 `RACE/detect_infer.py`
 
 ---
 
@@ -212,7 +212,7 @@ After placing object $o$ into a free rectangle, RACE splits every overlapped fre
   - 定义可选 proposal cache 与 homography artifact 的稳定接口与 loader
 - `RACE/core.py`
   - 复用 Q(v)、importance、packing、SR blending 等核心算子
-- `RACE/runtime.py`
+- `RACE/runtime/orchestrator.py`
   - 实现在线 proposal generation、proposal matching、cluster、GOP 级 CPU/GPU 流水调度
 - `RACE/run_pipeline.py`
   - 统一主入口，默认在线生成 proposal，并消费离线 homography calibration 执行多流内容增强与检测

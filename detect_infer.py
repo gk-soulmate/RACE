@@ -14,7 +14,7 @@ Usage example:
     cuda.init()
     cfx = cuda.Device(0).make_context()
 
-    from RACE.detector import Yolo11TRTDetector
+    from RACE.detect_infer import Yolo11TRTDetector
     detector = Yolo11TRTDetector("path/to/yolo11n.engine", cfx)
 
     # img_tensor: torch.Tensor, shape (3, H, W), float32, 0~255, on CUDA
