@@ -211,21 +211,37 @@ def plot_latency_curve(rows: list[dict[str, float | int]], output_csv: str) -> s
     plot_path = csv_path.with_name(csv_path.stem + "_plot.png")
 
     ordered = sorted(rows, key=lambda item: int(item["input_size"]))
-    x_values = [int(item["input_size"]) * int(item["input_size"]) for item in ordered]
-    x_labels = [f"{int(item['input_size'])}x{int(item['input_size'])}" for item in ordered]
+    x_values = [int(item["input_size"]) for item in ordered]
     y_values = [float(item["mean_ms"]) for item in ordered]
-    batch_size = int(ordered[0]["batch_size"]) if ordered else 1
 
-    plt.figure(figsize=(8, 5))
-    plt.plot(x_values, y_values, marker="o", linewidth=2)
-    plt.xticks(x_values, x_labels, rotation=30)
-    plt.xlabel("Input (H*W)")
-    plt.ylabel("Latency (ms)")
-    plt.title(f"SR Latency vs Input Size (K={batch_size})")
-    plt.grid(True, linestyle="--", alpha=0.4)
-    plt.tight_layout()
-    plt.savefig(plot_path, dpi=200)
-    plt.close()
+    plt.rcParams.update(
+        {
+            "font.size": 14,
+            "axes.labelsize": 18,
+            "xtick.labelsize": 14,
+            "ytick.labelsize": 14,
+            "legend.fontsize": 14,
+        }
+    )
+    fig, ax = plt.subplots(figsize=(8, 5))
+    ax.plot(x_values, y_values, marker="o", markersize=8, linewidth=3.0, color="#1f77b4")
+
+    max_size = max(x_values) if x_values else 320
+    min_size = min(x_values) if x_values else 64
+    tick_stop = int(np.ceil(max_size / 64.0) * 64)
+    tick_start = int(np.floor(min_size / 64.0) * 64)
+    x_ticks = list(range(tick_start, tick_stop + 1, 64))
+    x_labels = [f"{value}x{value}" for value in x_ticks]
+    ax.set_xlim(max(0, tick_start - 16), tick_stop + 16)
+    ax.set_xticks(x_ticks)
+    ax.set_xticklabels(x_labels, rotation=30)
+    ax.set_xlabel("Input size (HxW)")
+    ax.set_ylabel("Latency (ms)")
+    ax.tick_params(axis="both", labelsize=14, direction="in")
+    ax.grid(True, alpha=0.3)
+    fig.tight_layout()
+    fig.savefig(plot_path, dpi=300, bbox_inches="tight")
+    plt.close(fig)
     return str(plot_path)
 
 
