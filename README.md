@@ -45,8 +45,6 @@ python RACE/run_pipeline.py \
   --sr_model ./temp_model/EDSR_256_b8.engine \
   --det_model ./temp_model/yolo11n_1920x1088_nms.engine \
   --output_dir ./RACE/output_runtime \
-  --sr_batch_sizes 1,2,3,4,5,6,7,8 \
-  --sr_launch_policy exact \
   --disable_save_outputs
 ```
 
@@ -73,8 +71,6 @@ python RACE/run_pipeline.py \
   --det_model ./temp_model/yolo11n_1920x1088_nms.engine \
   --output_dir ./RACE/output_runtime_eval \
   --gt_dir ./dataset_preprocessing/aligned_gt_1920 \
-  --sr_batch_sizes 1,2,3,4,5,6,7,8 \
-  --sr_launch_policy exact \
   --disable_save_outputs
 ```
 
@@ -95,6 +91,8 @@ Use `--baseline` to switch the runtime planner:
 - `race`: cross-camera deduplication, best-view ranking, and compact packing.
 - `object_no_cross_camera_dedup`: each proposal is treated independently.
 - `regenhance_static`: MB-based static planning with fixed SR batch size.
+
+RACE uses profile-based adaptive SR batching by default. It loads a compact set of fixed-batch TensorRT engines, typically `{1, 2, 4, 8}`, and uses measured latency from `--sr_latency_json` to split each GOP's SR bins into the fastest launch plan.
 
 ## Notes
 

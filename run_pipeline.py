@@ -152,7 +152,7 @@ def main() -> None:
             )
 
     sr_model = MultiBatchSRRunner(sr_engine_map, cfx)
-    detector = Yolo11TRTDetector(args.det_model, cfx, conf_thresh=args.conf_thresh, class_ids=args.class_ids)
+    detector = Yolo11TRTDetector(args.det_model, cfx, conf_thresh=args.conf_thresh)
 
     orchestrator = GOPOrchestrator(
         video_dir=args.video_dir,
@@ -161,9 +161,8 @@ def main() -> None:
         detector=detector,
         output_dir=args.output_dir,
         proposal_generator=proposal_generator,
-        proposal_cache_path=args.proposal_artifact,
+        proposal_cache_path=None,
         gop=args.gop,
-        num_bins=args.num_bins,
         max_sr_bins=args.max_sr_bins if args.max_sr_bins > 0 else None,
         sr_batch_latency_ms=sr_batch_latency_ms,
         sr_launch_policy=args.sr_launch_policy,
