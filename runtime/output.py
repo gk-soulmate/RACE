@@ -7,7 +7,17 @@ from typing import Any, Iterable
 
 from RACE.artifacts import Proposal, save_proposal_artifact
 from RACE.analysis.eval_detections import evaluate, load_gt, load_predictions, parse_int_set, write_csv
-from RACE.analysis.summarize_run import build_summary
+from RACE.analysis.summarize_run import DEFAULT_DEADLINE_MS, build_summary
+
+DEFAULT_EVAL_IOU_THRESH = 0.5
+DEFAULT_EVAL_SCORE_THRESH = 0.0
+DEFAULT_EVAL_NMS_IOU_THRESH = 0.5
+DEFAULT_EVAL_CLASS_IDS: str | None = None
+DEFAULT_EVAL_CAMERAS: str | None = None
+DEFAULT_EVAL_START_FRAME: int | None = None
+DEFAULT_EVAL_END_FRAME: int | None = None
+DEFAULT_EVAL_INCLUDE_GT_ONLY = False
+DEFAULT_SUMMARY_TAIL_FRAMES = 1500
 
 
 def write_runtime_outputs(
@@ -71,31 +81,34 @@ def run_detection_eval_if_requested(args: Any) -> Path | None:
 
     output_dir = Path(args.output_dir)
     detections_path = output_dir / "detections.json"
-    eval_csv_path = Path(args.eval_output_csv) if args.eval_output_csv else output_dir / "eval_f1.csv"
+    eval_csv_path = output_dir / "eval_f1.csv"
     gt_dir = Path(args.gt_dir)
     if not detections_path.exists():
         raise FileNotFoundError(f"Missing detections for evaluation: {detections_path}")
     if not gt_dir.exists():
         raise FileNotFoundError(f"Missing GT directory for evaluation: {gt_dir}")
 
-    cameras = {item.strip() for item in args.eval_cameras.split(",") if item.strip()} if args.eval_cameras else None
-    class_ids = parse_int_set(args.eval_class_ids)
-    nms_iou_thresh = args.eval_nms_iou_thresh if args.eval_nms_iou_thresh > 0.0 else None
+    cameras = (
+        {item.strip() for item in DEFAULT_EVAL_CAMERAS.split(",") if item.strip()}
+        if DEFAULT_EVAL_CAMERAS else None
+    )
+    class_ids = parse_int_set(DEFAULT_EVAL_CLASS_IDS)
+    nms_iou_thresh = DEFAULT_EVAL_NMS_IOU_THRESH if DEFAULT_EVAL_NMS_IOU_THRESH > 0.0 else None
     gt = load_gt(gt_dir, cameras=cameras)
     predictions = load_predictions(
         detections_path,
         cameras=cameras,
         class_ids=class_ids,
-        score_thresh=args.eval_score_thresh,
+        score_thresh=DEFAULT_EVAL_SCORE_THRESH,
         nms_iou_thresh=nms_iou_thresh,
     )
     overall, per_camera = evaluate(
         gt,
         predictions,
-        iou_thresh=args.eval_iou_thresh,
-        start_frame=args.eval_start_frame,
-        end_frame=args.eval_end_frame,
-        include_gt_only=args.eval_include_gt_only,
+        iou_thresh=DEFAULT_EVAL_IOU_THRESH,
+        start_frame=DEFAULT_EVAL_START_FRAME,
+        end_frame=DEFAULT_EVAL_END_FRAME,
+        include_gt_only=DEFAULT_EVAL_INCLUDE_GT_ONLY,
     )
     write_csv(eval_csv_path, overall, per_camera)
 
@@ -103,9 +116,9 @@ def run_detection_eval_if_requested(args: Any) -> Path | None:
         "[Eval Detections] "
         f"gt_dir={gt_dir} "
         f"detections={detections_path} "
-        f"iou={args.eval_iou_thresh:.2f} "
+        f"iou={DEFAULT_EVAL_IOU_THRESH:.2f} "
         f"nms_iou={nms_iou_thresh if nms_iou_thresh is not None else 'off'} "
-        f"score_thresh={args.eval_score_thresh:.2f}"
+        f"score_thresh={DEFAULT_EVAL_SCORE_THRESH:.2f}"
     )
     print(
         "[Eval Detections] "
@@ -134,14 +147,14 @@ def write_run_summary(args: Any, eval_csv_path: Path | None) -> Path:
     """Build the standard summary.json for this run output directory."""
 
     output_dir = Path(args.output_dir)
-    summary_path = Path(args.summary_output) if args.summary_output else output_dir / "summary.json"
+    summary_path = output_dir / "summary.json"
     summary = build_summary(
         output_dir=output_dir,
         runtime_stats_path=output_dir / "runtime_stats.json",
         frame_latency_path=output_dir / "frame_latency.csv",
         eval_csv_path=eval_csv_path or output_dir / "eval_f1.csv",
-        tail_frames=args.summary_tail_frames,
-        deadline_ms=args.summary_deadline_ms,
+        tail_frames=DEFAULT_SUMMARY_TAIL_FRAMES,
+        deadline_ms=DEFAULT_DEADLINE_MS,
         method=args.baseline,
         platform=args.platform,
     )

@@ -87,7 +87,6 @@ class GOPOrchestrator:
         proposal_generator: OnlineProposalGenerator,
         proposal_cache_path: str | None = None,
         gop: int = 30,
-        num_bins: int | None = None,
         max_sr_bins: int | None = 8,
         sr_batch_latency_ms: dict[int, float] | None = None,
         sr_launch_policy: str = "exact",
@@ -109,9 +108,6 @@ class GOPOrchestrator:
         self.detector_runner = DetectionRunner(detector, device=detection_device)
         self.output_dir = output_dir
         self.gop = gop
-        # Kept only for backward compatibility with older CLI/configs. Packing
-        # now opens bins lazily instead of pre-allocating a fixed batch size.
-        self.num_bins = num_bins
         self.max_sr_bins = max_sr_bins
         self.sr_batch_latency_ms = (
             {int(batch_size): float(latency) for batch_size, latency in sr_batch_latency_ms.items()}
