@@ -23,7 +23,7 @@ from RACE.config import (
     normalize_run_args,
     parse_args,
 )
-from RACE.sr_model.sr_batch_infer import SRBatchInfer
+from RACE.sr_infer import SRBatchInfer
 from RACE.runtime.output import run_detection_eval_if_requested, write_run_summary
 from RACE.runtime.timing import summarize_tail_frame_latency, summarize_tail_throughput
 
