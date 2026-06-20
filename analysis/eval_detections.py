@@ -10,6 +10,7 @@ from typing import Any
 
 Box = tuple[float, float, float, float]
 Key = tuple[str, int]
+CAMERA_PREFIXES = ("c001", "c002", "c003", "c004")
 
 
 def parse_int_set(value: str | None) -> set[int] | None:
@@ -17,13 +18,24 @@ def parse_int_set(value: str | None) -> set[int] | None:
         return None
     return {int(item.strip()) for item in value.split(",") if item.strip()}
 
+
+def iter_gt_files(gt_dir: Path) -> list[tuple[Path, str]]:
+    """Return MOT-style GT files and their camera id from common filenames."""
+
+    gt_files: dict[Path, str] = {}
+    for path in sorted(gt_dir.glob("*_gt.txt")):
+        gt_files[path] = path.name.split("_", 1)[0]
+    for camera_id in CAMERA_PREFIXES:
+        for path in sorted(gt_dir.glob(f"{camera_id}*.txt")):
+            gt_files[path] = camera_id
+    return sorted(gt_files.items(), key=lambda item: item[0].name)
+
  
 def load_gt(gt_dir: Path, *, cameras: set[str] | None = None) -> dict[Key, list[Box]]:
     """Load aligned 1920x1080 MOT-style GT files into xyxy boxes."""
 
     gt: dict[Key, list[Box]] = defaultdict(list)
-    for path in sorted(gt_dir.glob("*_gt.txt")):
-        camera_id = path.name.split("_", 1)[0]
+    for path, camera_id in iter_gt_files(gt_dir):
         if cameras is not None and camera_id not in cameras:
             continue
         with path.open("r", encoding="utf-8") as handle:

@@ -1,0 +1,50 @@
+# RACE open-source runtime environment.
+#
+# Usage:
+#   conda env create -f RACE/conda_env.yml
+#   conda activate race
+#
+# Notes:
+# - TensorRT engines are platform/version specific. Rebuild .engine files when
+#   CUDA, TensorRT, GPU architecture, or input profiles change.
+# - PyCUDA needs CUDA toolkit headers and a C++ compiler on the host.
+# - On Jetson, prefer JetPack-provided PyTorch/TensorRT packages if pip wheels
+#   are unavailable or incompatible.
+
+name: race
+channels:
+  - conda-forge
+dependencies:
+  # Base runtime.
+  - python=3.10
+  - pip>=23
+  - setuptools
+  - wheel
+
+  # Frequently used native/runtime libs from conda-forge.
+  - numpy=1.26.*
+  - opencv=4.10.*
+  - matplotlib=3.9.*
+  - pandas=2.2.*
+  - pillow>=10.0
+  - pyyaml>=6.0
+  - tqdm>=4.66
+  - ffmpeg
+
+  - pip:
+      # CUDA-enabled PyTorch wheels.
+      - --extra-index-url https://download.pytorch.org/whl/cu128
+      # NVIDIA Python package index (TensorRT).
+      - --extra-index-url https://pypi.nvidia.com
+
+      # Core GPU inference runtime.
+      - torch==2.7.*
+      - torchvision==0.22.*
+      - tensorrt>=10.0,<11
+      - pycuda>=2024.1
+
+      # Export / engine-build helpers used by benchmark scripts.
+      - onnx>=1.16,<2
+      - onnxsim>=0.4.36
+      - polygraphy>=0.49
+      - ultralytics>=8.3
