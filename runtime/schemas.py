@@ -95,6 +95,24 @@ def candidate_snapshot(candidate: CandidatePatch) -> dict[str, Any]:
     }
 
 
+def placement_snapshot(placement: PlacementEntry) -> dict[str, Any]:
+    """Serialize an SR placement into the runtime_stats debug schema."""
+
+    x, y, w, h = placement.orig_bbox
+    return {
+        "cluster_id": placement.cluster_id,
+        "camera_id": placement.cam_id,
+        "frame_id": placement.frame_id,
+        "bbox": [int(x), int(y), int(w), int(h)],
+        "bin_idx": int(placement.bin_idx),
+        "bin_bbox": [int(placement.bx), int(placement.by), int(placement.bw), int(placement.bh)],
+        "orig_width": int(placement.orig_w),
+        "orig_height": int(placement.orig_h),
+        "importance": float(placement.importance),
+        "metadata": placement.metadata,
+    }
+
+
 def build_runtime_stats_record(
     prepared: PreparedGOP,
     *,
@@ -155,6 +173,14 @@ def build_runtime_stats_record(
         "candidate_snapshots": [
             candidate_snapshot(candidate)
             for candidate in prepared.candidates
+        ],
+        "placement_snapshots": [
+            placement_snapshot(placement)
+            for placement in prepared.placements
+        ],
+        "deferred_snapshots": [
+            candidate_snapshot(candidate)
+            for candidate in prepared.deferred
         ],
     }
     record.update(prepared.cpu_stats)

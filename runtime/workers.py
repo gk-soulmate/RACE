@@ -10,18 +10,8 @@ import cv2
 import numpy as np
 
 from RACE.artifacts import Proposal
-from RACE.proposal_generation import DEFAULT_CONFIG as PROPOSAL_DEFAULT_CONFIG
-from RACE.proposal_generation import _consolidate_boxes, _split_merged_blob
-
-
-PROPOSAL_WORKER_DEFAULT_CONFIG = {
-    "proposal_warmup_frames": 300,
-    "proposal_history": 500,
-    "proposal_var_threshold": 60.0,
-    "proposal_min_area": 200,
-    "proposal_detect_shadows": False,
-    "proposal_use_grayscale": True,
-}
+from RACE.runtime.proposal_refinement import DEFAULT_PROPOSAL_CONFIG
+from RACE.runtime.proposal_refinement import consolidate_boxes, split_merged_blob
 
 
 class OnlineProposalGenerator:
@@ -33,20 +23,7 @@ class OnlineProposalGenerator:
         *,
         cfg: dict[str, Any] | None = None,
     ):
-        base_cfg = dict(PROPOSAL_DEFAULT_CONFIG)
-        base_cfg.update(
-            {
-                "gt_dir": "",
-                "split_debug": False,
-                "split_debug_paper_mode": False,
-                "warmup_frames": PROPOSAL_WORKER_DEFAULT_CONFIG["proposal_warmup_frames"],
-                "history": PROPOSAL_WORKER_DEFAULT_CONFIG["proposal_history"],
-                "var_threshold": PROPOSAL_WORKER_DEFAULT_CONFIG["proposal_var_threshold"],
-                "min_area": PROPOSAL_WORKER_DEFAULT_CONFIG["proposal_min_area"],
-                "detect_shadows": PROPOSAL_WORKER_DEFAULT_CONFIG["proposal_detect_shadows"],
-                "use_grayscale": PROPOSAL_WORKER_DEFAULT_CONFIG["proposal_use_grayscale"],
-            }
-        )
+        base_cfg = dict(DEFAULT_PROPOSAL_CONFIG)
         if cfg:
             base_cfg.update(cfg)
         self.cfg = base_cfg
@@ -146,14 +123,14 @@ class OnlineProposalGenerator:
                 boxes.append((x, y, w, h))
 
             t0 = time.time()
-            boxes = _consolidate_boxes(boxes, self.cfg)
+            boxes = consolidate_boxes(boxes, self.cfg)
             consolidate_time += time.time() - t0
 
             tagged = []
             t0 = time.time()
             for box in boxes:
                 tagged.extend(
-                    _split_merged_blob(
+                    split_merged_blob(
                         box,
                         fg_mask,
                         self.cfg,
@@ -255,6 +232,7 @@ def _camera_proposal_worker_main(
             frame_refs_by_frame: dict[int, dict[str, Any]] = {}
             proposals_by_frame: dict[int, list[Proposal]] = {}
             recorded_frame_ids: list[int] = []
+            num_proposals = 0
             decode_time = 0.0
             shm_write_time = 0.0
             proposal_process_time = 0.0
@@ -294,6 +272,7 @@ def _camera_proposal_worker_main(
                 if bool(frame_stats.get("record", False)):
                     recorded_frame_ids.append(frame_id)
                 proposals_by_frame[frame_id] = frame_props.get(camera_id, [])
+                num_proposals += len(proposals_by_frame[frame_id])
                 bgsub_time += float(frame_stats.get("bgsub_seconds", 0.0))
                 gray_time += float(frame_stats.get("gray_seconds", 0.0))
                 mog2_time += float(frame_stats.get("mog2_seconds", 0.0))
@@ -317,6 +296,7 @@ def _camera_proposal_worker_main(
                     "shm_write_seconds": shm_write_time,
                     "proposal_process_seconds": proposal_process_time,
                     "worker_total_seconds": time.time() - worker_started,
+                    "num_proposals": num_proposals,
                     "frame_bytes": frame_bytes,
                     "bgsub_seconds": bgsub_time,
                     "gray_seconds": gray_time,

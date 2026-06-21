@@ -358,6 +358,7 @@ class GOPOrchestrator:
                 "decode_seconds": float(stats.get("decode_seconds", 0.0)),
                 "shm_write_seconds": float(stats.get("shm_write_seconds", 0.0)),
                 "proposal_process_seconds": float(stats.get("proposal_process_seconds", 0.0)),
+                "num_proposals": int(stats.get("num_proposals", 0)),
                 "queue_put_seconds": float(stats.get("queue_put_seconds", 0.0)),
                 "queue_get_seconds": float(stats.get("queue_get_seconds", 0.0)),
                 "queue_put_stats_get_seconds": float(stats.get("queue_put_stats_get_seconds", 0.0)),
