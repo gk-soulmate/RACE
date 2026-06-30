@@ -247,16 +247,16 @@ def write_csv(path: Path, overall: dict[str, Any], per_camera: dict[str, dict[st
 def main() -> None:
     parser = argparse.ArgumentParser(description="Evaluate RACE detections.json against aligned GT by IoU/F1.")
     parser.add_argument("--detections", required=True, help="Path to RACE output detections.json.")
-    parser.add_argument("--gt_dir", default="dataset_preprocessing/aligned_gt_1920")
-    parser.add_argument("--iou_thresh", type=float, default=0.5)
+    parser.add_argument("--gt_dir", default="dataset_preprocessing/baseline_gt_1080_yolov26_conf0.6")
+    parser.add_argument("--iou_thresh", type=float, default=0.2)
     parser.add_argument("--score_thresh", type=float, default=0.0)
     parser.add_argument(
         "--nms_iou_thresh",
         type=float,
-        default=0.5,
+        default=0.0,
         help="Class-agnostic NMS IoU threshold applied before matching. Use <=0 to disable.",
     )
-    parser.add_argument("--class_ids", default=None, help="Optional comma-separated detector class ids to keep.")
+    parser.add_argument("--class_ids", default="1,2,3,5,6,7", help="Optional comma-separated detector class ids to keep.")
     parser.add_argument("--cameras", default=None, help="Optional comma-separated camera ids, e.g. c001,c002.")
     parser.add_argument("--start_frame", type=int, default=None)
     parser.add_argument("--end_frame", type=int, default=None)

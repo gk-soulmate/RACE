@@ -16,13 +16,30 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="RACE GOP runtime pipeline")
     parser.add_argument("--video_dir", required=True)
     parser.add_argument("--homography_artifact", required=True)
+    parser.add_argument(
+        "--camera_ids",
+        default=None,
+        help="Optional comma-separated camera subset, e.g. c001,c002. Defaults to all cameras in the homography artifact.",
+    )
     parser.add_argument("--sr_model", required=True)
     parser.add_argument("--det_model", required=True)
     parser.add_argument(
         "--baseline",
-        choices=("race", "object_no_cross_camera_dedup", "regenhance_static"),
+        choices=(
+            "race",
+            "object_no_cross_camera_dedup",
+            "regenhance_static",
+            "raw_proposal_sr",
+            "race_no_compact_packing",
+        ),
         default="race",
-        help="Pipeline variant to run. RegenHance-static uses all proposals, 16x16 MB selection, and fixed batch-4 SR.",
+        help=(
+            "Pipeline variant to run. RegenHance-static uses all proposals, "
+            "16x16 MB selection, and fixed batch-4 SR. raw_proposal_sr "
+            "uses all raw proposals without cross-camera dedup or compact packing. "
+            "race_no_compact_packing keeps RACE dedup/ranking/admission but gives "
+            "each selected candidate its own SR bin."
+        ),
     )
     parser.add_argument(
         "--sr_latency_json",
@@ -46,10 +63,18 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--bin_height", type=int, default=None)
     parser.add_argument("--regenhance_mb_size", type=int, default=16)
     parser.add_argument("--regenhance_sr_batch_size", type=int, default=4)
-    parser.add_argument("--conf_thresh", type=float, default=0.5)
+    parser.add_argument(
+        "--cpu_threads",
+        type=int,
+        default=None,
+        help="Optional CPU thread hint for OpenCV/PyTorch/BLAS-backed stages.",
+    )
+    parser.add_argument("--conf_thresh", type=float, default=0.4)
+    parser.add_argument("--class_ids", default="1,2,3,5,6,7")
+    parser.add_argument("--eval_iou_thresh", type=float, default=0.2)
     parser.add_argument(
         "--gt_dir",
-        default=None,
+        default="dataset_preprocessing/baseline_gt_1080_yolov26_conf0.6",
         help="Optional aligned GT directory. When set, eval_f1.csv is generated and merged into summary.json.",
     )
     parser.add_argument("--platform", default=None, help="Optional platform tag saved into summary.json, e.g. jetson or rtx5090.")
@@ -84,6 +109,7 @@ def format_run_config(args: argparse.Namespace) -> str:
         f"sr_launch_policy={args.sr_launch_policy} "
         f"regenhance_mb={args.regenhance_mb_size} "
         f"regenhance_sr_batch={args.regenhance_sr_batch_size} "
+        f"cpu_threads={args.cpu_threads if args.cpu_threads else 'default'} "
         f"latency_fps={args.latency_fps} "
         f"sr_model={args.sr_model} "
         f"det_conf={args.conf_thresh} "

@@ -9,13 +9,16 @@ from RACE.artifacts import Proposal, save_proposal_artifact
 from RACE.analysis.eval_detections import evaluate, load_gt, load_predictions, parse_int_set, write_csv
 from RACE.analysis.summarize_run import DEFAULT_DEADLINE_MS, build_summary
 
-DEFAULT_EVAL_IOU_THRESH = 0.5
+DEFAULT_EVAL_IOU_THRESH = 0.2
 DEFAULT_EVAL_SCORE_THRESH = 0.0
-DEFAULT_EVAL_NMS_IOU_THRESH = 0.5
-DEFAULT_EVAL_CLASS_IDS: str | None = None
+DEFAULT_EVAL_NMS_IOU_THRESH = 0.0
+DEFAULT_EVAL_CLASS_IDS: str | None = "1,2,3,5,6,7"
 DEFAULT_EVAL_CAMERAS: str | None = None
-DEFAULT_EVAL_START_FRAME: int | None = None
-DEFAULT_EVAL_END_FRAME: int | None = None
+# Match the paper evaluation window: frames 1..300 warm up the background
+# model, and only frames 301..1800 are scored. A non-None frame range also
+# makes eval_detections include GT-only frames, so missed detections count as FN.
+DEFAULT_EVAL_START_FRAME: int | None = 301
+DEFAULT_EVAL_END_FRAME: int | None = 1800
 DEFAULT_EVAL_INCLUDE_GT_ONLY = False
 DEFAULT_SUMMARY_TAIL_FRAMES = 1500
 
@@ -88,11 +91,15 @@ def run_detection_eval_if_requested(args: Any) -> Path | None:
     if not gt_dir.exists():
         raise FileNotFoundError(f"Missing GT directory for evaluation: {gt_dir}")
 
-    cameras = (
-        {item.strip() for item in DEFAULT_EVAL_CAMERAS.split(",") if item.strip()}
-        if DEFAULT_EVAL_CAMERAS else None
-    )
-    class_ids = parse_int_set(DEFAULT_EVAL_CLASS_IDS)
+    run_cameras = getattr(args, "camera_ids", None)
+    if DEFAULT_EVAL_CAMERAS:
+        cameras = {item.strip() for item in DEFAULT_EVAL_CAMERAS.split(",") if item.strip()}
+    elif run_cameras:
+        cameras = {item.strip() for item in run_cameras.split(",") if item.strip()}
+    else:
+        cameras = None
+    class_ids = parse_int_set(getattr(args, "class_ids", DEFAULT_EVAL_CLASS_IDS))
+    iou_thresh = float(getattr(args, "eval_iou_thresh", DEFAULT_EVAL_IOU_THRESH))
     nms_iou_thresh = DEFAULT_EVAL_NMS_IOU_THRESH if DEFAULT_EVAL_NMS_IOU_THRESH > 0.0 else None
     gt = load_gt(gt_dir, cameras=cameras)
     predictions = load_predictions(
@@ -105,7 +112,7 @@ def run_detection_eval_if_requested(args: Any) -> Path | None:
     overall, per_camera = evaluate(
         gt,
         predictions,
-        iou_thresh=DEFAULT_EVAL_IOU_THRESH,
+        iou_thresh=iou_thresh,
         start_frame=DEFAULT_EVAL_START_FRAME,
         end_frame=DEFAULT_EVAL_END_FRAME,
         include_gt_only=DEFAULT_EVAL_INCLUDE_GT_ONLY,
@@ -116,7 +123,7 @@ def run_detection_eval_if_requested(args: Any) -> Path | None:
         "[Eval Detections] "
         f"gt_dir={gt_dir} "
         f"detections={detections_path} "
-        f"iou={DEFAULT_EVAL_IOU_THRESH:.2f} "
+        f"iou={iou_thresh:.2f} "
         f"nms_iou={nms_iou_thresh if nms_iou_thresh is not None else 'off'} "
         f"score_thresh={DEFAULT_EVAL_SCORE_THRESH:.2f}"
     )

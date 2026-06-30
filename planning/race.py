@@ -11,7 +11,11 @@ import numpy as np
 
 from RACE.artifacts import HomographyArtifactLoader, Proposal
 from RACE.core import (
+    BIN_H,
+    BIN_W,
+    Bin,
     CandidatePatch,
+    PlacementEntry,
     compute_importance,
     compute_view_quality,
     normalize_candidate_importance,
@@ -253,6 +257,97 @@ def build_compact_packing_plan(
         profile=packing_profile,
     )
     bins, placements, invalid_deferred = pack_objects(selected_candidates, profile=packing_profile)
+    deferred = budget_deferred + invalid_deferred
+    return selected_candidates, bins, placements, deferred, budget_deferred, packing_profile
+
+
+def _scaled_bin_size(candidate: CandidatePatch) -> tuple[int, int] | None:
+    ow, oh = int(candidate.w), int(candidate.h)
+    if ow <= 0 or oh <= 0:
+        return None
+    if ow > BIN_W or oh > BIN_H:
+        scale = min(BIN_W / float(ow), BIN_H / float(oh))
+        ow = max(1, int(round(ow * scale)))
+        oh = max(1, int(round(oh * scale)))
+    return ow, oh
+
+
+def build_one_candidate_per_bin_plan(
+    candidates: list[CandidatePatch],
+    max_sr_bins: int | None,
+    *,
+    apply_budget: bool,
+) -> tuple[
+    list[CandidatePatch],
+    list[Any],
+    list[Any],
+    list[CandidatePatch],
+    list[CandidatePatch],
+    dict[str, float | int],
+]:
+    """Build an ablation plan without compact max-rects packing."""
+
+    normalize_candidate_importance(candidates)
+    packing_profile: dict[str, float | int] = {
+        "no_compact_packing": 1,
+        "compact_pack_seconds": 0.0,
+        "render_bin_seconds": 0.0,
+        "repack_count": 1,
+    }
+    if apply_budget:
+        budget = int(max_sr_bins or 0)
+        ranked = sorted(
+            candidates,
+            key=lambda candidate: (
+                -float(candidate.importance),
+                candidate.frame_id,
+                candidate.cam_id,
+                candidate.cluster_id,
+            ),
+        )
+        if budget > 0:
+            selected_candidates = ranked[:budget]
+            budget_deferred = ranked[budget:]
+        else:
+            selected_candidates = ranked
+            budget_deferred = []
+        packing_profile["admission_seconds"] = 0.0
+        packing_profile["candidate_sort_seconds"] = 0.0
+    else:
+        selected_candidates = list(candidates)
+        budget_deferred = []
+
+    bins: list[Bin] = []
+    placements: list[PlacementEntry] = []
+    invalid_deferred: list[CandidatePatch] = []
+    for candidate in selected_candidates:
+        scaled = _scaled_bin_size(candidate)
+        if scaled is None:
+            invalid_deferred.append(candidate)
+            continue
+        bw, bh = scaled
+        bin_idx = len(bins)
+        current_bin = Bin(BIN_W, BIN_H)
+        current_bin.place(None, 0, 0, bw, bh)
+        bins.append(current_bin)
+        placements.append(
+            PlacementEntry(
+                cluster_id=candidate.cluster_id,
+                cam_id=candidate.cam_id,
+                frame_id=candidate.frame_id,
+                bin_idx=bin_idx,
+                bx=0,
+                by=0,
+                bw=bw,
+                bh=bh,
+                orig_bbox=candidate.orig_bbox,
+                orig_w=candidate.w,
+                orig_h=candidate.h,
+                importance=float(candidate.importance),
+                metadata=dict(candidate.metadata),
+            )
+        )
+    packing_profile["free_rect_count"] = sum(len(current_bin.free) for current_bin in bins)
     deferred = budget_deferred + invalid_deferred
     return selected_candidates, bins, placements, deferred, budget_deferred, packing_profile
 

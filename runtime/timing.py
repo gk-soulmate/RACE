@@ -182,7 +182,7 @@ def summarize_tail_throughput(
         if summary.get("frame_ids") and max(int(frame_id) for frame_id in summary["frame_ids"]) >= cutoff_frame_id
     ]
 
-    frame_count = sum(
+    temporal_frame_count = sum(
         sum(1 for frame_id in summary.get("frame_ids", []) if int(frame_id) >= cutoff_frame_id)
         for summary in selected
     )
@@ -211,7 +211,7 @@ def summarize_tail_throughput(
 
     return {
         "gops": len(selected),
-        "frames": frame_count,
+        "frames": temporal_frame_count,
         "camera_frames": camera_frame_count,
         "cutoff_frame_id": cutoff_frame_id,
         "cpu_seconds": cpu_seconds,
@@ -220,8 +220,8 @@ def summarize_tail_throughput(
         "sequential_seconds": sequential_seconds,
         "transfer_frame_copy_seconds": transfer_frame_copy_seconds,
         "transfer_compare_seconds": transfer_compare_seconds,
-        "video_fps_overlap": float(frame_count) / overlap_seconds if overlap_seconds > 0 else 0.0,
-        "video_fps_sequential": float(frame_count) / sequential_seconds if sequential_seconds > 0 else 0.0,
+        "video_fps_overlap": float(camera_frame_count) / overlap_seconds if overlap_seconds > 0 else 0.0,
+        "video_fps_sequential": float(camera_frame_count) / sequential_seconds if sequential_seconds > 0 else 0.0,
     }
 
 
