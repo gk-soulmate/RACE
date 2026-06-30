@@ -86,7 +86,7 @@ def filter_cross_mb_objects(detections, mb_size=MB_SIZE, min_mbs=2):
 
 def simulate_mb_based_mask(covered_mbs, mask_shape=(22, 40), keep_ratio=0.5):
     """
-    模拟 NSDI 的 MB-based 策略：只保留部分 MB（模拟轻量模型只认为一半重要）。
+    模拟 NSDI 的 MB-based 策略：只保留部分 MB(模拟轻量模型只认为一半重要)
     keep_ratio: 保留的 MB 比例
     """
     mask = np.zeros(mask_shape, dtype=np.float32)

@@ -4,6 +4,15 @@ import matplotlib.pyplot as plt
 import numpy as np
 from collections import defaultdict
 
+FIG_SINGLE = (3.5, 2.5)
+FONT_LABEL = 12
+FONT_TICK = 8
+FONT_LEGEND = 8
+FONT_ANNOT = 8
+LINE_WIDTH = 1.6
+OUTPUT_DIR = "./motivation/redundancy_out"
+
+
 def load_aligned_gt_files(gt_dir):
     """
     Load all aligned gt files
@@ -103,8 +112,10 @@ def analyze_synchronized_object_redundancy(gt_data):
             key = (row['frame_id'], row['object_id'])
             merged[key].append(cam_id)
 
+    os.makedirs(OUTPUT_DIR, exist_ok=True)
+
     # Save merged to txt file
-    merged_save_path = "/home/qinghuan/Xinyan/Redundancyenhance/AICity22_Track1_MTMC_Tracking/Motivation/merged_frame_object.txt"
+    merged_save_path = os.path.join(OUTPUT_DIR, "merged_frame_object.txt")
     with open(merged_save_path, "w") as f:
         f.write("frame_id,object_id,camera_list\n")
         for key, cam_list in merged.items():
@@ -114,7 +125,7 @@ def analyze_synchronized_object_redundancy(gt_data):
     print(f"saving merged results to: {merged_save_path}")
 
     # sort merged by number of cameras (decending)
-    sorted_save_path = "/home/qinghuan/Xinyan/Redundancyenhance/AICity22_Track1_MTMC_Tracking/Motivation/sorted_cam_list.txt"
+    sorted_save_path = os.path.join(OUTPUT_DIR, "sorted_cam_list.txt")
     sorted_items = sorted(merged.items(), key=lambda x: len(x[1]), reverse=True)
     with open(sorted_save_path, "w") as f:
         f.write("frame_id,object_id,camera_list\n")
@@ -125,7 +136,7 @@ def analyze_synchronized_object_redundancy(gt_data):
     print(f"saving sorted results to: {sorted_save_path}")
 
     # === Group same redundancy level and same object_id together ===
-    grouped_save_path = "/home/qinghuan/Xinyan/Redundancyenhance/AICity22_Track1_MTMC_Tracking/Motivation/grouped_object_id.txt"
+    grouped_save_path = os.path.join(OUTPUT_DIR, "grouped_object_id.txt")
 
     # Read sorted_merged_sync_frame.txt
     with open(sorted_save_path, "r") as f:
@@ -297,16 +308,16 @@ def plot_redundancy_distribution(results, save_path=None):
     object_counts = [results['camera_count_distribution'][nc] for nc in camera_counts]
     
     # Create the plot
-    fig, ax1 = plt.subplots(1, 1, figsize=(8, 6))
+    fig, ax1 = plt.subplots(1, 1, figsize=FIG_SINGLE)
     
     # Plot 1: Probability distribution
     bars1 = ax1.bar(camera_counts, probabilities, color='steelblue', alpha=0.7, edgecolor='black')
-    ax1.set_xlabel('Number of cameras', fontsize=18)
-    ax1.set_ylabel('Object occurrence ratio', fontsize=18)
+    ax1.set_xlabel('Number of cameras', fontsize=FONT_LABEL)
+    ax1.set_ylabel('Object occurrence ratio', fontsize=FONT_LABEL)
     # ax1.set_title('Object Redundancy Distribution\n(Normalized Probabilities)')
     ax1.set_xticks(camera_counts)
-    ax1.tick_params(axis='x', labelsize=14)
-    ax1.tick_params(axis='y', labelsize=14)
+    ax1.tick_params(axis='x', labelsize=FONT_TICK)
+    ax1.tick_params(axis='y', labelsize=FONT_TICK)
     ax1.grid(True, alpha=0.3)
     
     ax1.set_ylim(0, 0.7)  # 从0到0.7
@@ -315,7 +326,7 @@ def plot_redundancy_distribution(results, save_path=None):
     for i, (bar, prob) in enumerate(zip(bars1, probabilities)):
         height = bar.get_height()
         ax1.text(bar.get_x() + bar.get_width()/2., height + 0.01,
-                f'{prob*100:.1f}%', ha='center', va='bottom', fontweight='bold', fontsize=14)
+                f'{prob*100:.1f}%', ha='center', va='bottom', fontweight='bold', fontsize=FONT_ANNOT)
     
     plt.tight_layout()
     
@@ -374,14 +385,14 @@ def plot_enhancement_comparison(naive, dedup, save_path=None):
     hatches = ['///', '\\\\']  # 不同方向的斜线图案
     
     # 创建图表
-    fig, ax = plt.subplots(1, 1, figsize=(9,5.5))
+    fig, ax = plt.subplots(1, 1, figsize=FIG_SINGLE)
     
     # 创建柱状图
-    bars = ax.barh(categories, raw_values, color=colors, alpha=0.7, edgecolor='black', linewidth=1.5, height=0.5, hatch=hatches)
+    bars = ax.barh(categories, raw_values, color=colors, alpha=0.7, edgecolor='black', linewidth=LINE_WIDTH, height=0.5, hatch=hatches)
     
     # 设置标签和标题
     # ax.set_ylabel(fontsize=18)
-    ax.set_xlabel('Number of enhanced objects', fontsize=18)
+    ax.set_xlabel('Number of enhanced objects', fontsize=FONT_LABEL)
     # ax.set_title('Comparison of Enhancement Methods\nNaive vs Redundancy-aware', fontsize=16, fontweight='bold')
     
     # 设置Y轴范围
@@ -410,8 +421,8 @@ def plot_enhancement_comparison(naive, dedup, save_path=None):
     
     # 设置刻度字体大小
     # ax.tick_params(axis='both', labelsize=14)
-    ax.tick_params(axis='y', labelsize=18)  # Case 1, Case 2的字体大小
-    ax.tick_params(axis='x', labelsize=14)  # X轴数字的字体大小
+    ax.tick_params(axis='y', labelsize=FONT_TICK)  # Case 1, Case 2的字体大小
+    ax.tick_params(axis='x', labelsize=FONT_TICK)  # X轴数字的字体大小
     
     # 调整Y轴标签，确保完全显示
     # plt.subplots_adjust(left=0.23)  # 增加左边距，给Y轴标签留更多空间
@@ -433,43 +444,28 @@ def plot_enhancement_comparison(naive, dedup, save_path=None):
 
 def plot_sr_saving(save_path=None):
     k = np.array([1, 2, 3, 4])
-    # saving = (1 - 1/k) * 100  # 0, 50, 66.7, 75
     theoretical = (1 - 1/k) * 100 # 0, 50, 66.7, 75
-    #practical = np.array([0.0, 50.2, 66.6, 75.2])
-    practical = np.array([0.0, 84.3, 85.6, 88.5])
 
-    plt.figure(figsize=(8,6))
-    plt.plot(k, theoretical, '-o', color='#0072B2', linewidth=3, markersize=8, label='Theoretical')
+    plt.figure(figsize=FIG_SINGLE)
+    plt.plot(k, theoretical, '-o', color='#0072B2', linewidth=LINE_WIDTH, markersize=4)
     for i, val in enumerate(theoretical):
-        if val > 0:
-            plt.text(k[i], val-5, f'{val:.1f}%', ha='center', fontsize=14)
+        y_offset = 2 if val == 0 else -5
+        plt.text(k[i], val + y_offset, f'{val:.1f}%', ha='center', fontsize=FONT_ANNOT)
 
-    # plt.plot(k, practical, '--s', color='#D55E00', linewidth=2, markersize=8, label='Practical')
-    # plt.scatter(k, practical, s=100, color='#D55E00', marker='s', label='Practical', zorder=3)
-    # for i, val in enumerate(practical):
-    #     plt.text(k[i], val-5, f'{val:.1f}%', ha='center', fontsize=12, color='#D55E00')
-    plt.plot(k, practical, '--s', color='#D55E00', linewidth=3, markersize=8, label='Practical')
-    for i, val in enumerate(practical):
-        if val > 0:
-            plt.text(k[i], val-5, f'{val:.1f}%', ha='center', fontsize=14)
-
-    plt.xlabel('Number of cameras', fontsize=18)
-    plt.ylabel('SR saving (%)', fontsize=18)
-    # plt.title('Redundancy Degree vs. Theoretical SR Computation Saving')
-    plt.ylim(0, 90)
+    plt.xlabel('Number of cameras', fontsize=FONT_LABEL)
+    plt.ylabel('SR saving (%)', fontsize=FONT_LABEL)
+    plt.ylim(0, 85)
     plt.xlim(0.8, 4.2)
     plt.grid(True, alpha=0.3)
-    plt.xticks([1, 2, 3, 4], fontsize=14)
-    plt.tick_params(axis='x', labelsize=14)
-    plt.tick_params(axis='y', labelsize=14)
-    # plt.fill_between(k, theoretical, practical, color='gray', alpha=0.15, label='Gap (Δ)')
-    plt.legend(fontsize=14, loc='lower right')
+    plt.xticks([1, 2, 3, 4], fontsize=FONT_TICK)
+    plt.tick_params(axis='x', labelsize=FONT_TICK)
+    plt.tick_params(axis='y', labelsize=FONT_TICK)
     plt.tight_layout()
 
     # Save plot if path provided
     if save_path:
         if os.path.isdir(save_path):
-            filename = "SR_saving_practical.png"
+            filename = "sr_saving.png"
             full_path = os.path.join(save_path, filename)
         else:
             full_path = save_path
@@ -612,22 +608,22 @@ def plot_pixel_redundancy(pixel_results, save_path=None):
     x = np.arange(len(camera_counts))
     width = 0.5
     
-    fig, ax = plt.subplots(1, 1, figsize=(8, 6))
+    fig, ax = plt.subplots(1, 1, figsize=FIG_SINGLE)
     
     # Stacked bar: unique (bottom) + redundant (top)
     bars_unique = ax.bar(x, unique_vals, width, label='Unique pixels',
-                         color='steelblue', alpha=0.8, edgecolor='black')
+                         color='steelblue', alpha=0.8, edgecolor='black', linewidth=LINE_WIDTH)
     bars_redundant = ax.bar(x, redundant_vals, width, bottom=unique_vals,
-                            label='Redundant pixels', color='lightcoral', alpha=0.8, edgecolor='black')
+                            label='Redundant pixels', color='lightcoral', alpha=0.8, edgecolor='black', linewidth=LINE_WIDTH)
     
-    ax.set_xlabel('Number of cameras', fontsize=18)
-    ax.set_ylabel('Average pixel area (px²)', fontsize=18)
+    ax.set_xlabel('Number of cameras', fontsize=FONT_LABEL)
+    ax.set_ylabel('Average pixel area (px²)', fontsize=FONT_LABEL)
     ax.set_xticks(x)
     ax.set_xticklabels(camera_counts)
-    ax.tick_params(axis='x', labelsize=14)
-    ax.tick_params(axis='y', labelsize=14)
+    ax.tick_params(axis='x', labelsize=FONT_TICK)
+    ax.tick_params(axis='y', labelsize=FONT_TICK)
     ax.grid(True, alpha=0.3, axis='y')
-    ax.legend(fontsize=14, loc='upper left')
+    ax.legend(fontsize=FONT_LEGEND, loc='upper left')
     
     # Add redundancy percentage labels on top of bars
     for i, nc in enumerate(camera_counts):
@@ -636,7 +632,7 @@ def plot_pixel_redundancy(pixel_results, save_path=None):
             pct = redundant_vals[i] / naive * 100
             ax.text(x[i], naive + naive * 0.02,
                     f'{pct:.1f}%', ha='center', va='bottom',
-                    fontweight='bold', fontsize=12, color='red')
+                    fontweight='bold', fontsize=FONT_ANNOT, color='red')
     
     plt.tight_layout()
     
@@ -657,9 +653,15 @@ def main():
     """
     print("=== Multi-Camera Object Redundancy Analysis ===")
     
-    # Directory containing aligned gt files
-    #gt_dir = "/home/qinghuan/Xinyan/Redundancyenhance/AICity22_Track1_MTMC_Tracking/aligned_gt"
-    gt_dir = "./dataset_preprocessing/aligned_gt_640"
+    os.makedirs(OUTPUT_DIR, exist_ok=True)
+
+    # Directory containing aligned gt files. Keep the misspelled path for
+    # compatibility with existing local layouts, then fall back to the repo path.
+    gt_dir_candidates = [
+        "./dataset/aligneed_gt_640",
+        "./dataset/aligned_gt_640",
+    ]
+    gt_dir = next((path for path in gt_dir_candidates if os.path.isdir(path)), gt_dir_candidates[0])
 
     # Load gt data
     print("\n1. Loading aligned gt files...")
@@ -680,7 +682,7 @@ def main():
     results = analyze_synchronized_object_redundancy(gt_data)
 
     # Generate camera-object occurrence plot
-    plot_save_path = "./fig_motivation"
+    plot_save_path = OUTPUT_DIR
     plot_redundancy_distribution(results, save_path=plot_save_path)
 
     # compute enhacnement counts
