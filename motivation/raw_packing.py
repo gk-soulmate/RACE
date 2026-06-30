@@ -25,6 +25,13 @@ PALETTE = {
     "text": "#1c1917",
 }
 
+FIG_SINGLE = (3.5, 2.5)
+FONT_LABEL = 12
+FONT_TICK = 8
+FONT_LEGEND = 8
+FONT_ANNOT = 8
+LINE_WIDTH = 1.4
+
 
 @dataclass
 class GOPMetrics:
@@ -321,34 +328,78 @@ def _save_figure(fig: plt.Figure, path_prefix: Path, *, tight: bool = False) -> 
 
 def save_canvas_figure(path_prefix: Path, rows: list[GOPMetrics], summary: dict[str, Any]) -> None:
     methods = ["Raw proposal", "Compact packing"]
-    useful = np.array([
-        np.mean([row.useful_pixels for row in rows]),
-        np.mean([row.useful_pixels for row in rows]),
-    ]) / 1e6
-    wasted = np.array([
-        np.mean([row.raw_wasted_pixels for row in rows]),
-        np.mean([row.compact_wasted_pixels for row in rows]),
-    ]) / 1e6
+    canvas = np.asarray(
+        [
+            float(summary["raw"]["canvas_pixels"]),
+            float(summary["compact"]["canvas_pixels"]),
+        ],
+        dtype=np.float64,
+    )
+    useful = np.asarray(
+        [
+            float(summary["raw"]["useful_pixels"]),
+            float(summary["compact"]["useful_pixels"]),
+        ],
+        dtype=np.float64,
+    )
+    useful_pct = np.divide(useful, canvas, out=np.zeros_like(useful), where=canvas > 0.0) * 100.0
+    wasted_pct = 100.0 - useful_pct
     fill = [
         float(summary["raw"]["fill_ratio"]),
         float(summary["compact"]["fill_ratio"]),
     ]
 
-    fig, ax = plt.subplots(figsize=(5.2, 3.4))
-    x = np.arange(len(methods))
-    ax.bar(x, useful, width=0.58, color="#2f6f4e", label="Useful object pixels")
-    ax.bar(x, wasted, width=0.58, bottom=useful, color="#c7c7c7", label="Wasted SR canvas pixels")
-    ax.set_xticks(x)
-    ax.set_xticklabels(methods)
-    ax.set_ylabel("Mean pixels per GOP (M)")
-    ax.set_title("Raw proposal enhancement wastes SR canvas")
-    ax.grid(axis="y", alpha=0.25)
+    fig, ax = plt.subplots(figsize=FIG_SINGLE)
+    y = np.arange(len(methods))
+    ax.barh(y, useful_pct, height=0.46, color="steelblue", hatch="xx", label="Object pixels")
+    ax.barh(y, wasted_pct, height=0.46, left=useful_pct, color="#c8752a", hatch="++", label="Wasted SR pixels")
+    ax.set_yticks(y)
+    ax.set_yticklabels(["Raw\nproposal", "Compact\npacking"])
+    ax.invert_yaxis()
+    ax.set_xlim(0, 100)
+    ax.set_xticks(np.arange(0, 101, 20))
+    ax.set_xlabel("Percentage of SR pixels(%)", fontsize=FONT_LABEL)
+    ax.grid(True, axis="x", alpha=0.3, linewidth=0.6)
+    ax.set_axisbelow(True)
     for idx, ratio in enumerate(fill):
-        total = useful[idx] + wasted[idx]
-        ax.text(idx, total * 1.02 if total > 0 else 0.02, f"fill={ratio * 100:.1f}%", ha="center", va="bottom")
-    ax.legend(frameon=False, loc="upper right")
-    fig.tight_layout()
-    _save_figure(fig, path_prefix)
+        if useful_pct[idx] > 12:
+            ax.text(
+                useful_pct[idx] * 0.5,
+                idx,
+                f"{ratio * 100:.1f}% useful",
+                ha="center",
+                va="center",
+                color="white",
+                fontsize=FONT_ANNOT,
+                fontweight="bold",
+            )
+        else:
+            ax.text(
+                useful_pct[idx] + 1.2,
+                idx,
+                f"{wasted_pct[idx]:.1f}% waste",
+                ha="left",
+                va="center",
+                color="white",
+                fontsize=FONT_ANNOT,
+                fontweight="bold",
+            )
+    ax.text(98.8, 0.34, f"total={_format_pixels_m(canvas[0])}", ha="right", va="center", fontsize=FONT_ANNOT)
+    ax.text(98.8, 0.66, f"total={_format_pixels_m(canvas[1])}", ha="right", va="center", fontsize=FONT_ANNOT)
+    ax.tick_params(axis="both", labelsize=FONT_TICK, direction="in")
+    ax.legend(
+        frameon=False,
+        fontsize=FONT_LEGEND,
+        loc="upper center",
+        bbox_to_anchor=(0.5, 1.08),
+        ncol=2,
+        handlelength=1.0,
+        handletextpad=0.25,
+        columnspacing=0.45,
+        borderaxespad=0.0,
+    )
+    fig.tight_layout(pad=0.35)
+    _save_figure(fig, path_prefix, tight=True)
 
 
 def _quartile_error(values: list[float]) -> tuple[float, float, float]:
@@ -361,27 +412,65 @@ def _quartile_error(values: list[float]) -> tuple[float, float, float]:
 
 def save_sr_time_figure(path_prefix: Path, rows: list[GOPMetrics]) -> None:
     methods = ["Raw proposal", "Compact packing"]
-    raw_median, raw_low, raw_high = _quartile_error([row.raw_sr_seconds for row in rows])
-    compact_median, compact_low, compact_high = _quartile_error([row.compact_sr_seconds for row in rows])
-    medians = np.array([raw_median, compact_median])
-    yerr = np.array([[raw_low, compact_low], [raw_high, compact_high]])
-    p95 = [
-        float(np.percentile([row.raw_sr_seconds for row in rows], 95) * 1000.0) if rows else 0.0,
-        float(np.percentile([row.compact_sr_seconds for row in rows], 95) * 1000.0) if rows else 0.0,
-    ]
+    raw_times = np.asarray([row.raw_sr_seconds for row in rows], dtype=np.float64) * 1000.0
+    compact_times = np.asarray([row.compact_sr_seconds for row in rows], dtype=np.float64) * 1000.0
+    raw_sum = float(sum(row.raw_sr_seconds for row in rows))
+    compact_sum = float(sum(row.compact_sr_seconds for row in rows))
+    sr_speedup = raw_sum / compact_sum if compact_sum > 0.0 else 0.0
 
-    fig, ax = plt.subplots(figsize=(5.2, 3.4))
+    fig, ax = plt.subplots(figsize=FIG_SINGLE)
     x = np.arange(len(methods))
-    ax.bar(x, medians, width=0.58, color=["#9a3412", "#2563a6"], yerr=yerr, capsize=5)
+    box = ax.boxplot(
+        [raw_times, compact_times],
+        positions=x,
+        widths=0.5,
+        patch_artist=True,
+        showfliers=False,
+        medianprops={"color": "white", "linewidth": LINE_WIDTH},
+        boxprops={"linewidth": 1.0},
+        whiskerprops={"linewidth": 1.0},
+        capprops={"linewidth": 1.0},
+    )
+    for patch, color in zip(box["boxes"], [PALETTE["raw"], PALETTE["compact"]]):
+        patch.set_facecolor(color)
+        patch.set_alpha(0.85)
+
+    rng = np.random.default_rng(7)
+    for idx, (values, color) in enumerate([(raw_times, PALETTE["raw"]), (compact_times, PALETTE["compact"])]):
+        if values.size == 0:
+            continue
+        jitter = rng.normal(0.0, 0.035, size=values.size)
+        ax.scatter(
+            np.full(values.size, idx) + jitter,
+            values,
+            s=8,
+            color=color,
+            alpha=0.22,
+            edgecolors="none",
+            rasterized=True,
+        )
     ax.set_xticks(x)
-    ax.set_xticklabels(methods)
-    ax.set_ylabel("SR-stage time per GOP (ms)")
-    ax.set_title("Compact packing reduces actual SR runtime")
-    ax.grid(axis="y", alpha=0.25)
-    for idx, value in enumerate(medians):
-        ax.text(idx, value + max(medians.max() * 0.04, 0.05), f"p95={p95[idx]:.1f}ms", ha="center", va="bottom")
-    fig.tight_layout()
-    _save_figure(fig, path_prefix)
+    ax.set_xticklabels(["Raw\nproposal", "Compact\npacking"])
+    ax.set_ylabel("SR time per GOP (ms)", fontsize=FONT_LABEL)
+    ax.grid(True, axis="y", alpha=0.3, linewidth=0.6)
+    ax.set_axisbelow(True)
+    y_top = max(np.percentile(raw_times, 98), np.percentile(compact_times, 98)) if raw_times.size and compact_times.size else 1.0
+    ax.set_ylim(bottom=0, top=y_top * 1.25)
+    annotation_y = min(y_top * 0.62, ax.get_ylim()[1] * 0.62)
+    ax.annotate(
+        f"{sr_speedup:.1f}x lower SR time\n{_format_time_s(raw_sum)} -> {_format_time_s(compact_sum)}",
+        xy=(0.32, float(np.percentile(raw_times, 20)) if raw_times.size else 0.0),
+        xytext=(1.43, annotation_y),
+        ha="right",
+        va="center",
+        fontsize=FONT_ANNOT,
+        color="black",
+        arrowprops=dict(arrowstyle="->", color="black", lw=0.8),
+        bbox=dict(boxstyle="round,pad=0.3", facecolor="lightyellow", edgecolor="black", linewidth=0.7),
+    )
+    ax.tick_params(axis="both", labelsize=FONT_TICK, direction="in")
+    fig.tight_layout(pad=0.35)
+    _save_figure(fig, path_prefix, tight=True)
 
 
 def _format_pixels_m(value: float) -> str:
@@ -644,9 +733,8 @@ def main() -> None:
         write_metrics_csv(args.output_dir / "raw_vs_packing_metrics.csv", rows)
 
     summary = write_summary_json(args.output_dir / "raw_vs_packing_summary.json", rows)
-    save_canvas_figure(args.output_dir / "fig_c1a_canvas_waste", rows, summary)
-    save_sr_time_figure(args.output_dir / "fig_c1b_sr_time", rows)
-    save_combined_figure(args.output_dir / "fig_c1_combined_raw_vs_packing", rows, summary)
+    save_canvas_figure(args.output_dir / "bin_utilization", rows, summary)
+    save_sr_time_figure(args.output_dir / "measured_sr_latency", rows)
     print(
         "[Raw vs Packing] "
         f"gops={summary['gops']} objects={summary['objects']} "

@@ -7,6 +7,7 @@ import numpy as np
 
 
 DEFAULT_PROPOSAL_CONFIG: dict[str, Any] = {
+    # Background-subtraction parameter used by OnlineProposalGenerator.
     "history": 500,
     "var_threshold": 60,
     "detect_shadows": False,
@@ -19,14 +20,23 @@ DEFAULT_PROPOSAL_CONFIG: dict[str, Any] = {
     "min_area": 200,
     "min_aspect_ratio": 0.2,
     "max_aspect_ratio": 5.0,
+
+    # Fragmented-box consolidation parameter
     "merge_iou": 0.1,
     "merge_gap_x": 12,
     "merge_voverlap": 0.7,
     "merge_bottom_dy": 12,
-    "prior_use_q90": False,
-    "prior_gamma_w": 1.6,
-    "prior_gamma_h": 1.8,
-    "prior_gamma_a": 2.0,
+
+    # Optional prior-guided split is disabled in the current runtime path.
+    # Keep these defaults here as commented reference values only; enabling
+    # prior-guided split requires loading a per-camera size prior and passing it
+    # into split_merged_blob().
+    # "prior_use_q90": False,
+    # "prior_gamma_w": 1.6,
+    # "prior_gamma_h": 1.8,
+    # "prior_gamma_a": 2.0,
+
+    # Conservative projection-based merged-blob split in split_merged_blob().
     "split_trigger_aspect": 1.8,
     "split_trigger_width": 100,
     "split_smooth_sigma": 1.5,
@@ -116,29 +126,10 @@ def _check_split_trigger(
     axis: str,
 ) -> tuple[bool, str]:
     x, y, w, h = box
-    if prior is not None:
-        bin_size = prior["bin_size"]
-        bi = int(min(prior["median_w"].shape[0] - 1, max(0, (y + h) // bin_size)))
-        area = float(w * h)
-        if cfg["prior_use_q90"]:
-            width_ref = float(prior["q90_w"][bi])
-            height_ref = float(prior["q90_h"][bi])
-            area_ref = float(prior["q90_a"][bi])
-        else:
-            width_ref = float(cfg["prior_gamma_w"]) * float(prior["median_w"][bi])
-            height_ref = float(cfg["prior_gamma_h"]) * float(prior["median_h"][bi])
-            area_ref = float(cfg["prior_gamma_a"]) * float(prior["median_a"][bi])
-        if axis == "h":
-            if w > width_ref:
-                return True, f"bi={bi} w={w}>{width_ref:.0f}"
-            if area > area_ref:
-                return True, f"bi={bi} a={area:.0f}>{area_ref:.0f}"
-        else:
-            if h > height_ref:
-                return True, f"bi={bi} h={h}>{height_ref:.0f}"
-            if area > area_ref:
-                return True, f"bi={bi} a={area:.0f}>{area_ref:.0f}"
-        return False, ""
+    # Prior-guided triggering is intentionally disabled for now. Runtime passes
+    # prior=None, and keeping the branch inactive avoids implying that GT-fitted
+    # priors are part of the current pipeline.
+    _ = prior
 
     if axis == "h":
         aspect = w / float(h) if h > 0 else 0.0

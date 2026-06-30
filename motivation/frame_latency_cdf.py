@@ -9,13 +9,20 @@ import matplotlib.pyplot as plt
 import numpy as np
 
 
-DYNAMIC_LABEL = "Dynamic plan"
-STATIC_LABEL = "Static plan"
+DYNAMIC_LABEL = "Dynamic strategy"
+STATIC_LABEL = "Static strategy"
 PLOT_COLORS = {
     "dynamic": "steelblue",
     "static": "#b45309",
     "grid": "#d6d3d1",
 }
+
+FIG_SINGLE = (3.5, 2.5)
+FONT_LABEL = 12
+FONT_TICK = 8
+FONT_LEGEND = 8
+FONT_ANNOT = 8
+LINE_WIDTH = 1.6
 
 METRIC_LABELS = {
     "main_path_latency_ms": "Main-path latency (ms)",
@@ -147,27 +154,18 @@ def plot_latency_cdf(
     race_x, race_y = cdf(race_values)
     regen_x, regen_y = cdf(regenhance_values)
 
-    plt.rcParams.update(
-        {
-            "font.size": 14,
-            "axes.labelsize": 18,
-            "xtick.labelsize": 14,
-            "ytick.labelsize": 14,
-            "legend.fontsize": 14,
-        }
-    )
-    fig, ax = plt.subplots(1, 1, figsize=(8, 6))
-    ax.plot(race_x, race_y, linewidth=3.0, color=PLOT_COLORS["dynamic"], label=DYNAMIC_LABEL)
-    ax.plot(regen_x, regen_y, linewidth=3.0, color=PLOT_COLORS["static"], label=STATIC_LABEL)
+    fig, ax = plt.subplots(1, 1, figsize=FIG_SINGLE)
+    ax.plot(race_x, race_y, linewidth=LINE_WIDTH, color=PLOT_COLORS["dynamic"], label=DYNAMIC_LABEL)
+    ax.plot(regen_x, regen_y, linewidth=LINE_WIDTH, color=PLOT_COLORS["static"], label=STATIC_LABEL)
 
     race_p95 = float(race_summary["p95_ms"])
     regen_p95 = float(regenhance_summary["p95_ms"])
-    ax.axvline(race_p95, color=PLOT_COLORS["dynamic"], linestyle="--", linewidth=1.5, alpha=0.7)
-    ax.axvline(regen_p95, color=PLOT_COLORS["static"], linestyle="--", linewidth=1.5, alpha=0.7)
+    ax.axvline(race_p95, color=PLOT_COLORS["dynamic"], linestyle="--", linewidth=LINE_WIDTH, alpha=0.7)
+    ax.axvline(regen_p95, color=PLOT_COLORS["static"], linestyle="--", linewidth=LINE_WIDTH, alpha=0.7)
 
     if race_p95 > 0.0 and regen_p95 > 0.0:
         ratio = regen_p95 / race_p95
-        annotation = f"p95: {race_p95:.1f}ms -> {regen_p95:.1f}ms\n{ratio:.2f}x higher"
+        annotation = f"{ratio:.2f}x higher"
         ax.annotate(
             annotation,
             xy=(regen_p95, 0.95),
@@ -175,14 +173,14 @@ def plot_latency_cdf(
             xytext=(0.825, 0.85),
             textcoords="axes fraction",
             ha="center",
-            fontsize=12,
+            fontsize=FONT_ANNOT,
             color="black",
-            arrowprops=dict(arrowstyle="->", color="black", lw=1.5),
-            bbox=dict(boxstyle="round,pad=0.3", facecolor="lightyellow", edgecolor="black", linewidth=1.0),
+            arrowprops=dict(arrowstyle="->", color="black", lw=0.8),
+            bbox=dict(boxstyle="round,pad=0.3", facecolor="lightyellow", edgecolor="black", linewidth=0.7),
         )
 
-    ax.set_xlabel("frame latency(ms)")
-    ax.set_ylabel("CDF")
+    ax.set_xlabel("frame latency(ms)", fontsize=FONT_LABEL)
+    ax.set_ylabel("CDF", fontsize=FONT_LABEL)
     ax.set_ylim(0.0, 1.0)
     ax.set_yticks(np.arange(0.0, 1.01, 0.2))
     if xlim is not None and xlim > 0:
@@ -191,10 +189,10 @@ def plot_latency_cdf(
         combined = np.concatenate([race_values, regenhance_values]) if race_values.size or regenhance_values.size else np.asarray([1.0])
         xmax = float(np.percentile(combined, 99.5) * 1.08)
         ax.set_xlim(0.0, max(1.0, xmax))
-    ax.tick_params(axis="both", labelsize=14, direction="in")
+    ax.tick_params(axis="both", labelsize=FONT_TICK, direction="in")
     ax.grid(True, linestyle="-", linewidth=0.4, alpha=0.3)
     ax.set_axisbelow(True)
-    ax.legend(loc="lower right", fontsize=14)
+    ax.legend(loc="lower right", fontsize=FONT_LEGEND)
     fig.tight_layout(pad=0.35)
 
     stem = f"{metric}_cdf"

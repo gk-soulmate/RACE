@@ -21,6 +21,14 @@ from collections import defaultdict
 import matplotlib.pyplot as plt
 
 
+FIG_SINGLE = (4.0, 2.8)
+FONT_LABEL = 12
+FONT_TICK = 8
+FONT_LEGEND = 8
+FONT_ANNOT = 8
+LINE_WIDTH = 1.4
+
+
 # ============================================================
 # Data Loading
 # ============================================================
@@ -166,9 +174,9 @@ def plot_single_cdf(waste_ratios, cam_name, output_dir):
     mean_val = np.mean(waste_ratios)
     pct_above_30 = np.mean(waste_ratios >= 0.3) * 100
 
-    fig, ax = plt.subplots(1, 1, figsize=(8, 6))
+    fig, ax = plt.subplots(1, 1, figsize=FIG_SINGLE)
 
-    ax.plot(sorted_ratios, cdf, color='#2196F3', linewidth=3, label='CDF')
+    ax.plot(sorted_ratios, cdf, color='#2196F3', linewidth=LINE_WIDTH, label='CDF')
     ax.axvline(x=median_val*100, color='red', linestyle='--', linewidth=1.5, alpha=0.7,
                label=f'Median = {median_val:.2%}')
     ax.axhline(y=0.5, color='gray', linestyle=':', linewidth=1, alpha=0.5)
@@ -176,20 +184,20 @@ def plot_single_cdf(waste_ratios, cam_name, output_dir):
                     alpha=0.15, color='red',
                     label=f'{pct_above_30:.0f}% frames with waste >= 30%')
 
-    ax.set_xlabel('Waste Ratio (%)', fontsize=18)
-    ax.set_ylabel('CDF', fontsize=18)
+    ax.set_xlabel('Waste Ratio (%)', fontsize=FONT_LABEL)
+    ax.set_ylabel('CDF', fontsize=FONT_LABEL)
     # ax.set_title(f'CDF of MB-Alignment Waste Ratio — {cam_name}\n'
     #              f'(Fraction of background pixels in MB-aligned object regions)', fontsize=13)
     ax.set_xlim(0, 80)
     ax.set_ylim(0, 1)
     ax.set_xticks([20, 40, 60, 80])
-    ax.tick_params(axis='both', labelsize=14)
+    ax.tick_params(axis='both', labelsize=FONT_TICK)
     
-    ax.legend(loc='lower right', fontsize=14)
+    ax.legend(loc='lower right', fontsize=FONT_LEGEND)
     ax.annotate(f'Mean waste = {mean_val:.1%}\n'
                 f'{pct_above_30:.0f}% frames >= 30% waste',
                 xy=(mean_val*100, 0.5), xytext=(mean_val*100 + 0.15, 0.3),
-                fontsize=12, color='darkred',
+                fontsize=FONT_ANNOT, color='darkred',
                 arrowprops=dict(arrowstyle='->', color='darkred', lw=1.5),
                 bbox=dict(boxstyle='round,pad=0.3', facecolor='lightyellow', edgecolor='darkred'))
 
@@ -206,7 +214,7 @@ def plot_combined_cdf(all_results, output_dir):
     colors = ['#2196F3', '#F44336', '#4CAF50', '#FF9800', '#9C27B0',
               '#00BCD4', '#795548', '#607D8B']
 
-    fig, ax = plt.subplots(figsize=(8, 6))
+    fig, ax = plt.subplots(figsize=FIG_SINGLE)
 
     # Merge all cameras' waste ratios for overall fill
     all_ratios = np.concatenate(list(all_results.values()))
@@ -226,8 +234,9 @@ def plot_combined_cdf(all_results, output_dir):
         cdf = np.arange(1, len(sorted_r) + 1) / len(sorted_r)
         color = colors[i % len(colors)]
         mean_val = np.mean(ratios)
-        ax.plot(sorted_r*100, cdf, color=color, linewidth=3.0,
-                label=f'{cam_name} (mean={mean_val:.1%})')
+        cam_label = f"c{int(cam_name[1:])}" if cam_name.startswith("c") and cam_name[1:].isdigit() else cam_name
+        ax.plot(sorted_r*100, cdf, color=color, linewidth=LINE_WIDTH,
+                label=f'{cam_label} (mean={mean_val:.1%})')
         
     # ax.axvline(x=overall_median*100, color='red', linestyle='--', linewidth=1.5, alpha=0.7,
     #            label=f'Overall median = {overall_median*100:.1f}%')
@@ -236,25 +245,25 @@ def plot_combined_cdf(all_results, output_dir):
     
     ax.annotate(#f'Overall mean = {overall_mean*100:.1f}%\n'
                 f'In about {overall_pct_above_30:.0f}% frames,\n'
-                f'background occupies >= 30%',
-                xy=(overall_mean*100, 0.5), xytext=(overall_mean*100 + 15, 0.35),
-                fontsize=12, color='black',
-                arrowprops=dict(arrowstyle='->', color='black', lw=1.5),
-                bbox=dict(boxstyle='round,pad=0.3', facecolor='lightyellow', edgecolor='black'))
+                f'background >= 30%',
+                xy=(overall_mean*100, 0.5), xytext=(overall_mean*100 + 12, 0.62),
+                fontsize=FONT_ANNOT, color='black',
+                arrowprops=dict(arrowstyle='->', color='black', lw=0.8),
+                bbox=dict(boxstyle='round,pad=0.3', facecolor='lightyellow', edgecolor='black', linewidth=0.7))
     
-    ax.set_xlabel('Fraction of Background (%)', fontsize=18)
-    ax.set_ylabel('CDF', fontsize=18)
+    ax.set_xlabel('Fraction of Background (%)', fontsize=FONT_LABEL)
+    ax.set_ylabel('CDF', fontsize=FONT_LABEL)
 
     # ax.set_title('CDF of MB-Alignment Waste Ratio (All Cameras)', fontsize=14)
     ax.set_xlim(0, 80)
     ax.set_ylim(0, 1)
     ax.set_xticks([20, 40, 60, 80])
-    ax.tick_params(axis='both', labelsize=14)
+    ax.tick_params(axis='both', labelsize=FONT_TICK)
     # ax.set_xlim(0, 1)
     # ax.set_ylim(0, 1.02)
 
     ax.grid(True, alpha=0.3)
-    ax.legend(loc='lower right', fontsize=14)
+    ax.legend(loc='lower right', fontsize=FONT_LEGEND)
 
     plt.tight_layout()
     for ext in ('png', 'pdf'):
@@ -268,7 +277,7 @@ def plot_combined_cdf_test(all_results, output_dir):
     colors = ['#2196F3', '#F44336', '#4CAF50', '#FF9800', '#9C27B0',
               '#00BCD4', '#795548', '#607D8B']
 
-    fig, ax = plt.subplots(figsize=(8, 6))
+    fig, ax = plt.subplots(figsize=FIG_SINGLE)
 
     # Merge all cameras' waste ratios for overall fill
     all_ratios = np.concatenate(list(all_results.values()))
@@ -288,7 +297,7 @@ def plot_combined_cdf_test(all_results, output_dir):
         cdf = np.arange(1, len(sorted_r) + 1) / len(sorted_r)
         color = colors[i % len(colors)]
         mean_val = np.mean(ratios)
-        ax.plot(sorted_r, cdf, color=color, linewidth=2.0,
+        ax.plot(sorted_r, cdf, color=color, linewidth=LINE_WIDTH,
                 label=f'{cam_name} (mean={mean_val:.1%})')
 
     # Overall median line
@@ -301,17 +310,17 @@ def plot_combined_cdf_test(all_results, output_dir):
     ax.annotate(f'Overall mean = {overall_mean:.1%}\n'
                 f'{overall_pct_above_30:.0f}% frames >= 30% waste',
                 xy=(overall_mean, 0.5), xytext=(overall_mean + 0.15, 0.25),
-                fontsize=11, color='darkred',
+                fontsize=FONT_ANNOT, color='darkred',
                 arrowprops=dict(arrowstyle='->', color='darkred', lw=1.5),
                 bbox=dict(boxstyle='round,pad=0.3', facecolor='lightyellow', edgecolor='darkred'))
 
-    ax.set_xlabel('Waste Ratio (%)', fontsize=18)
-    ax.set_ylabel('CDF', fontsize=18)
+    ax.set_xlabel('Waste Ratio (%)', fontsize=FONT_LABEL)
+    ax.set_ylabel('CDF', fontsize=FONT_LABEL)
     ax.set_xlim(0, 80)
     ax.set_ylim(0, 1)
-    plt.tick_params(axis='both', labelsize=14)
+    plt.tick_params(axis='both', labelsize=FONT_TICK)
     ax.grid(True, alpha=0.3)
-    ax.legend(loc='lower right', fontsize=11)
+    ax.legend(loc='lower right', fontsize=FONT_LEGEND)
 
     plt.tight_layout()
     for ext in ('png', 'pdf'):
@@ -563,9 +572,9 @@ def discover_cameras(video_dir, gt_dir):
 
 def main():
     # ===== Configuration =====
-    video_dir = "./dataset_preprocessing/aligned_videos_640"
-    gt_dir = "./dataset_preprocessing/aligned_gt_640"
-    output_dir = "./fig_motivation/MB_calculation_output_all"
+    video_dir = "./dataset/aligned_videos_640"
+    gt_dir = "./dataset/aligned_gt_640"
+    output_dir = "./motivation/mb_calculation_out"
 
     sample_interval = 10  # Sample every N frames
     mb_size = 16           # Macroblock size
