@@ -280,11 +280,11 @@ def summarize_runtime(rows: list[dict[str, Any]], *, tail_frames: int) -> dict[s
     selected, cutoff_frame_id = select_tail_gops(rows, tail_frames)
     first = selected[0] if selected else (rows[0] if rows else {})
 
-    camera_frame_count = sum(
+    temporal_frame_count = sum(
         sum(1 for frame_id in row.get("frame_ids", []) if _to_int(frame_id) >= cutoff_frame_id)
         for row in selected
     )
-    total_frame_count = sum(_to_int(row.get("detect_input_count")) for row in selected)
+    camera_frame_count = sum(_to_int(row.get("detect_input_count")) for row in selected)
 
     cpu_seconds = 0.0
     gpu_seconds = 0.0
@@ -315,14 +315,15 @@ def summarize_runtime(rows: list[dict[str, Any]], *, tail_frames: int) -> dict[s
     opened_bins = sum(_to_int(row.get("opened_bin_count")) for row in selected)
     bin_width = _to_int(first.get("bin_width"))
     bin_height = _to_int(first.get("bin_height"))
-    streams = int(round(total_frame_count / camera_frame_count)) if camera_frame_count > 0 else 0
+    streams = int(round(camera_frame_count / temporal_frame_count)) if temporal_frame_count > 0 else 0
     return {
         "baseline_mode": first.get("baseline_mode", first.get("baseline", "unknown")),
         "gops": len(selected),
         "tail_frames": int(tail_frames),
         "cutoff_frame_id": int(cutoff_frame_id),
+        "temporal_frames": int(temporal_frame_count),
         "camera_frames": int(camera_frame_count),
-        "total_frames": int(total_frame_count),
+        "total_frames": int(camera_frame_count),
         "streams": streams,
         "throughput": {
             "pipeline_seconds": pipeline_seconds,
@@ -360,7 +361,7 @@ def summarize_runtime(rows: list[dict[str, Any]], *, tail_frames: int) -> dict[s
             ]),
             "raw_proposal_count_sum": raw_proposals,
             "raw_proposal_count_mean_per_gop": raw_proposals / len(selected) if selected else 0.0,
-            "workload_density_raw_proposals_per_camera_frame": raw_proposals / total_frame_count if total_frame_count > 0 else 0.0,
+            "workload_density_raw_proposals_per_camera_frame": raw_proposals / camera_frame_count if camera_frame_count > 0 else 0.0,
         },
     }
 
@@ -455,6 +456,7 @@ def build_summary(
         "tail_frames": int(tail_frames),
         "deadline_ms": float(deadline_ms),
         "gops": runtime["gops"],
+        "temporal_frames": runtime["temporal_frames"],
         "camera_frames": runtime["camera_frames"],
         "total_frames": runtime["total_frames"],
         "streams": runtime["streams"],

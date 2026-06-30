@@ -17,6 +17,7 @@ from RACE.planning.no_dedup import build_no_dedup_clusters
 from RACE.planning.race import (
     RaceProposalMatcher,
     build_compact_packing_plan,
+    build_one_candidate_per_bin_plan,
     build_race_area_stats,
     build_ranked_candidates,
 )
@@ -88,6 +89,7 @@ class GOPOrchestrator:
         proposal_cache_path: str | None = None,
         gop: int = 30,
         max_sr_bins: int | None = 8,
+        num_bins: int | None = None,
         sr_batch_latency_ms: dict[int, float] | None = None,
         sr_launch_policy: str = "exact",
         save_outputs: bool = True,
@@ -108,6 +110,8 @@ class GOPOrchestrator:
         self.detector_runner = DetectionRunner(detector, device=detection_device)
         self.output_dir = output_dir
         self.gop = gop
+        if num_bins is not None:
+            max_sr_bins = num_bins
         self.max_sr_bins = max_sr_bins
         self.sr_batch_latency_ms = (
             {int(batch_size): float(latency) for batch_size, latency in sr_batch_latency_ms.items()}
@@ -119,7 +123,13 @@ class GOPOrchestrator:
         self.save_outputs = bool(save_outputs)
         self.sr_device = sr_device
         self.cross_camera_dedup = bool(cross_camera_dedup)
-        if baseline_mode not in {"race", "object_no_cross_camera_dedup", "regenhance_static"}:
+        if baseline_mode not in {
+            "race",
+            "object_no_cross_camera_dedup",
+            "regenhance_static",
+            "raw_proposal_sr",
+            "race_no_compact_packing",
+        }:
             raise ValueError(f"Unsupported baseline mode: {baseline_mode}")
         self.baseline_mode = baseline_mode
         self.regenhance_mb_size = int(regenhance_mb_size)
@@ -469,10 +479,23 @@ class GOPOrchestrator:
         )
 
         t0 = time.time()
-        selected_candidates, bins, placements, deferred, budget_deferred, packing_profile = build_compact_packing_plan(
-            candidates,
-            self.max_sr_bins,
-        )
+        if self.baseline_mode == "raw_proposal_sr":
+            selected_candidates, bins, placements, deferred, budget_deferred, packing_profile = build_one_candidate_per_bin_plan(
+                candidates,
+                self.max_sr_bins,
+                apply_budget=False,
+            )
+        elif self.baseline_mode == "race_no_compact_packing":
+            selected_candidates, bins, placements, deferred, budget_deferred, packing_profile = build_one_candidate_per_bin_plan(
+                candidates,
+                self.max_sr_bins,
+                apply_budget=True,
+            )
+        else:
+            selected_candidates, bins, placements, deferred, budget_deferred, packing_profile = build_compact_packing_plan(
+                candidates,
+                self.max_sr_bins,
+            )
         packing_time = time.time() - t0
         _ = cpu_started
         finalize_seconds = match_time + ranking_time + packing_time

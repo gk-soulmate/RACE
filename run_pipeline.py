@@ -6,6 +6,7 @@ import re
 import sys
 from pathlib import Path
 
+import cv2
 import pycuda.driver as cuda
 
 if __package__ is None or __package__ == "":
@@ -66,6 +67,34 @@ class MultiBatchSRRunner:
         self.runners.clear()
 
 
+def parse_camera_ids(raw: str | None) -> list[str] | None:
+    if raw is None:
+        return None
+    cameras = [item.strip() for item in raw.split(",") if item.strip()]
+    return cameras or None
+
+
+def apply_cpu_thread_limit(count: int | None) -> None:
+    if count is None or count <= 0:
+        return
+    for name in (
+        "OMP_NUM_THREADS",
+        "OPENBLAS_NUM_THREADS",
+        "MKL_NUM_THREADS",
+        "NUMEXPR_NUM_THREADS",
+        "VECLIB_MAXIMUM_THREADS",
+    ):
+        os.environ[name] = str(count)
+    cv2.setNumThreads(int(count))
+    try:
+        import torch
+
+        torch.set_num_threads(int(count))
+        torch.set_num_interop_threads(max(1, int(count)))
+    except Exception:
+        pass
+
+
 def infer_engine_map(sr_model_path: str, batch_sizes: tuple[int, ...]) -> dict[int, str]:
     """Infer sibling SR engine paths such as EDSR_256_b3.engine from one path."""
 
@@ -119,13 +148,14 @@ def main() -> None:
     """CLI entry point that wires artifacts, TRT engines, and the GOP runtime."""
 
     args = normalize_run_args(parse_args())
+    apply_cpu_thread_limit(args.cpu_threads)
     os.makedirs(args.output_dir, exist_ok=True)
     set_bin_size(args.bin_width, args.bin_height)
     print(format_run_config(args), flush=True)
 
     homography_loader = HomographyArtifactLoader.from_file(args.homography_artifact)
     matcher = ProposalMatcher(homography_loader)
-    camera_ids = homography_loader.cameras or sorted(
+    camera_ids = parse_camera_ids(args.camera_ids) or homography_loader.cameras or sorted(
         {cam for pair in homography_loader.iter_pairs() for cam in (pair.src_cam, pair.ref_cam)}
     )
     proposal_generator = OnlineProposalGenerator(camera_ids)
@@ -152,7 +182,12 @@ def main() -> None:
             )
 
     sr_model = MultiBatchSRRunner(sr_engine_map, cfx)
-    detector = Yolo11TRTDetector(args.det_model, cfx, conf_thresh=args.conf_thresh)
+    detector = Yolo11TRTDetector(
+        args.det_model,
+        cfx,
+        conf_thresh=args.conf_thresh,
+        class_ids=args.class_ids,
+    )
 
     orchestrator = GOPOrchestrator(
         video_dir=args.video_dir,
@@ -169,7 +204,7 @@ def main() -> None:
         save_outputs=not args.disable_save_outputs,
         detection_device="cuda",
         sr_device="cuda",
-        cross_camera_dedup=args.baseline == "race",
+        cross_camera_dedup=args.baseline in {"race", "race_no_compact_packing"},
         baseline_mode=args.baseline,
         regenhance_mb_size=args.regenhance_mb_size,
         regenhance_sr_batch_size=args.regenhance_sr_batch_size,

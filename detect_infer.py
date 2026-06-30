@@ -7,7 +7,8 @@ The runtime supports three engine families:
     3. nms_multi: legacy YOLOv5 NMS plugin outputs: num/boxes/scores/labels.
 
 RACE filters detections here before writing detections.json, using
-conf_thresh=0.5 and COCO vehicle class ids (2, 5, 7) by default.
+conf_thresh=0.4 and the baseline COCO class ids (1, 2, 3, 5, 6, 7)
+by default.
 
 Usage example:
     import pycuda.driver as cuda
@@ -22,6 +23,7 @@ Usage example:
     cfx.pop()
 """
 
+import json
 import numpy as np
 import torch
 import torch.nn.functional as F
@@ -31,7 +33,8 @@ import time
 from contextlib import contextmanager
 
 
-DEFAULT_DETECT_CLASS_IDS = (2, 5, 7)
+DEFAULT_DETECT_CLASS_IDS = (1, 2, 3, 5, 6, 7)
+DEFAULT_RAW_NMS_IOU_THRESH = 0.7
 
 
 def _torch_dtype_from_trt(dtype) -> torch.dtype:
@@ -63,6 +66,48 @@ def _normalize_class_ids(class_ids) -> tuple[int, ...] | None:
     return tuple(sorted(set(values)))
 
 
+def _nms_torch(boxes: torch.Tensor, scores: torch.Tensor, iou_thresh: float) -> torch.Tensor:
+    if boxes.numel() == 0:
+        return torch.empty((0,), dtype=torch.long, device=boxes.device)
+    x1, y1, x2, y2 = boxes.unbind(dim=1)
+    areas = (x2 - x1).clamp(min=0) * (y2 - y1).clamp(min=0)
+    order = scores.argsort(descending=True)
+    keep = []
+    while int(order.numel()) > 0:
+        idx = order[0]
+        keep.append(idx)
+        if int(order.numel()) == 1:
+            break
+        rest = order[1:]
+        xx1 = torch.maximum(x1[idx], x1[rest])
+        yy1 = torch.maximum(y1[idx], y1[rest])
+        xx2 = torch.minimum(x2[idx], x2[rest])
+        yy2 = torch.minimum(y2[idx], y2[rest])
+        inter = (xx2 - xx1).clamp(min=0) * (yy2 - yy1).clamp(min=0)
+        union = areas[idx] + areas[rest] - inter
+        iou = inter / union.clamp(min=1e-6)
+        order = rest[iou <= iou_thresh]
+    return torch.stack(keep) if keep else torch.empty((0,), dtype=torch.long, device=boxes.device)
+
+
+def _classwise_nms_torch(
+    boxes: torch.Tensor,
+    scores: torch.Tensor,
+    labels: torch.Tensor,
+    iou_thresh: float,
+) -> torch.Tensor:
+    keep = []
+    for label in labels.unique(sorted=True):
+        idx = torch.nonzero(labels == label, as_tuple=False).flatten()
+        if int(idx.numel()) == 0:
+            continue
+        keep.append(idx[_nms_torch(boxes[idx], scores[idx], iou_thresh)])
+    if not keep:
+        return torch.empty((0,), dtype=torch.long, device=boxes.device)
+    keep_idx = torch.cat(keep)
+    return keep_idx[scores[keep_idx].argsort(descending=True)]
+
+
 @contextmanager
 def nvtx_range(name: str):
     if torch.cuda.is_available():
@@ -91,8 +136,9 @@ class Yolo11TRTDetector:
         self,
         engine_path: str,
         cfx,
-        conf_thresh: float = 0.5,
+        conf_thresh: float = 0.4,
         class_ids: tuple[int, ...] | list[int] | set[int] | str | None = DEFAULT_DETECT_CLASS_IDS,
+        raw_nms_iou_thresh: float = DEFAULT_RAW_NMS_IOU_THRESH,
     ):
         """
         Args:
@@ -105,13 +151,26 @@ class Yolo11TRTDetector:
         self.cfx = cfx
         self.conf_thresh = float(conf_thresh)
         self.class_ids = _normalize_class_ids(class_ids)
+        self.raw_nms_iou_thresh = float(raw_nms_iou_thresh)
 
         logger = trt.Logger(trt.Logger.WARNING)
         logger.min_severity = trt.Logger.Severity.ERROR
         self.runtime = trt.Runtime(logger)
         trt.init_libnvinfer_plugins(logger, "")
         with open(engine_path, "rb") as f:
-            self.engine = self.runtime.deserialize_cuda_engine(f.read())
+            engine_bytes = f.read()
+        try:
+            meta_len = int.from_bytes(engine_bytes[:4], byteorder="little")
+            json.loads(engine_bytes[4:4 + meta_len].decode("utf-8"))
+            engine_bytes = engine_bytes[4 + meta_len:]
+        except (UnicodeDecodeError, json.JSONDecodeError, ValueError):
+            pass
+        self.engine = self.runtime.deserialize_cuda_engine(engine_bytes)
+        if self.engine is None:
+            raise RuntimeError(
+                f"Failed to deserialize TensorRT engine: {engine_path}. "
+                "Rebuild it with the active TensorRT runtime."
+            )
         self.stream = cuda.Stream()
         self.context = self.engine.create_execution_context()
         self.last_timing: dict[str, float] = {}
@@ -658,7 +717,7 @@ class Yolo11TRTDetector:
         boxes_cxcywh = raw[..., :4]
         class_scores = raw[..., 4:]
         max_scores, max_labels = class_scores.max(dim=-1)
-        topk_count = min(100, int(max_scores.shape[1]))
+        topk_count = min(300, int(max_scores.shape[1]))
         top_scores, top_indices = max_scores.topk(topk_count, dim=1)
         top_labels = max_labels.gather(1, top_indices)
         top_boxes = boxes_cxcywh.gather(
@@ -693,10 +752,18 @@ class Yolo11TRTDetector:
                     np.zeros((0,), dtype=np.int32),
                 ))
                 continue
+            valid_idx = torch.from_numpy(keep).to(top_xyxy.device).nonzero(as_tuple=False).flatten()
+            kept = _classwise_nms_torch(
+                top_xyxy[idx][valid_idx],
+                top_scores[idx][valid_idx],
+                top_labels[idx][valid_idx],
+                self.raw_nms_iou_thresh,
+            )
+            selected = valid_idx[kept]
             outputs.append((
-                boxes_np[idx][keep],
-                scores_np[idx][keep],
-                labels_np[idx][keep],
+                boxes_np[idx][selected.detach().cpu().numpy()],
+                scores_np[idx][selected.detach().cpu().numpy()],
+                labels_np[idx][selected.detach().cpu().numpy()],
             ))
         return outputs
 
