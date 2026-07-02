@@ -14,12 +14,29 @@ RAW_PROPOSAL_SR_LAUNCH_POLICY = "fixed8"
 DEFAULT_LATENCY_FPS = 10.0
 
 
+def parse_camera_ids(value: str | None) -> tuple[str, ...] | None:
+    """Parse a comma-separated camera subset, preserving user order."""
+
+    if value is None:
+        return None
+    cameras = tuple(item.strip() for item in value.split(",") if item.strip())
+    return cameras or None
+
+
 def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="RACE GOP runtime pipeline")
     parser.add_argument("--video_dir", required=True)
     parser.add_argument("--homography_artifact", required=True)
     parser.add_argument("--sr_model", required=True)
     parser.add_argument("--det_model", required=True)
+    parser.add_argument(
+        "--cameras",
+        default=None,
+        help=(
+            "Optional comma-separated camera subset, e.g. c001,c002. "
+            "When omitted, all cameras in the homography artifact are used."
+        ),
+    )
     parser.add_argument(
         "--baseline",
         choices=("race", "object_no_cross_camera_dedup", "regenhance_static", "raw_proposal_sr"),
@@ -73,6 +90,7 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
 def normalize_run_args(args: argparse.Namespace) -> argparse.Namespace:
     """Apply baseline-specific runtime defaults after CLI parsing."""
 
+    args.cameras = parse_camera_ids(args.cameras)
     if args.baseline == "regenhance_static":
         args.bin_width = 640 if args.bin_width is None else args.bin_width
         args.bin_height = 360 if args.bin_height is None else args.bin_height
@@ -109,6 +127,7 @@ def format_run_config(args: argparse.Namespace) -> str:
         f"regenhance_mb={args.regenhance_mb_size} "
         f"regenhance_sr_batch={args.regenhance_sr_batch_size} "
         f"latency_fps={args.latency_fps} "
+        f"cameras={','.join(args.cameras) if args.cameras else 'all'} "
         f"sr_model={args.sr_model} "
         f"det_conf={args.conf_thresh} "
         f"raw_budget_stats={args.raw_budget_stats} "

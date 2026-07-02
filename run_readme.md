@@ -30,6 +30,30 @@ python RACE/run_pipeline.py \
   --disable_save_outputs
 ```
 
+### Multi-Stream Scalability
+
+Use `--cameras` to run a camera subset for Group B. Omit `--cameras` for the
+default four-stream run.
+
+```bash
+python RACE/run_pipeline.py \
+  --baseline race \
+  --cameras c001,c002 \
+  --video_dir ./dataset/aligned_videos_640 \
+  --homography_artifact ./RACE/artifacts/homography.json \
+  --sr_model ./temp_model/EDSR_256_b8.engine \
+  --det_model ./temp_model/yolo11n_1920x1088_nms.engine \
+  --output_dir ./RACE/results/jetson/race_s2 \
+  --gt_dir ./dataset/aligned_gt_1920 \
+  --platform jetson \
+  --disable_save_outputs
+```
+
+For 1/3/4 streams, change `--cameras` to `c001`, `c001,c002,c003`, or omit
+the option for all cameras. For RegenHance-static, use the same camera subsets
+and replace `--baseline`, `--sr_model`, and `--output_dir` with the
+RegenHance-static settings shown above.
+
 ### RACE Without Cross-Camera Deduplication
 
 ```bash

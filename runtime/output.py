@@ -88,7 +88,8 @@ def run_detection_eval_if_requested(args: Any) -> Path | None:
     if not gt_dir.exists():
         raise FileNotFoundError(f"Missing GT directory for evaluation: {gt_dir}")
 
-    cameras = (
+    args_cameras = getattr(args, "cameras", None)
+    cameras = set(args_cameras) if args_cameras else (
         {item.strip() for item in DEFAULT_EVAL_CAMERAS.split(",") if item.strip()}
         if DEFAULT_EVAL_CAMERAS else None
     )
@@ -158,6 +159,9 @@ def write_run_summary(args: Any, eval_csv_path: Path | None) -> Path:
         method=args.baseline,
         platform=args.platform,
     )
+    if getattr(args, "cameras", None):
+        summary["metadata"]["cameras"] = list(args.cameras)
+        summary["summary"]["streams"] = len(args.cameras)
     summary_path.parent.mkdir(parents=True, exist_ok=True)
     summary_path.write_text(json.dumps(summary, indent=2), encoding="utf-8")
     print(
