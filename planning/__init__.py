@@ -6,6 +6,11 @@ from RACE.planning.race import (
     build_race_area_stats,
     build_ranked_candidates,
 )
+from RACE.planning.raw_proposal import (
+    RawProposalPlan,
+    build_raw_proposal_area_stats,
+    build_raw_proposal_plan,
+)
 from RACE.planning.regenhance_static import (
     RegenHancePlan,
     blend_back_frames_torch_rotated,
@@ -17,6 +22,9 @@ __all__ = [
     "build_compact_packing_plan",
     "build_race_area_stats",
     "build_ranked_candidates",
+    "RawProposalPlan",
+    "build_raw_proposal_area_stats",
+    "build_raw_proposal_plan",
     "RegenHancePlan",
     "blend_back_frames_torch_rotated",
     "build_regenhance_static_plan",
