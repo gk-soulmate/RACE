@@ -171,6 +171,20 @@ def bottleneck_worker_stats(row: dict[str, Any]) -> dict[str, float]:
     }
 
 
+def infer_stream_count(row: dict[str, Any]) -> int:
+    """Infer the number of camera streams represented by one runtime row."""
+
+    worker_stats = row.get("worker_stats_by_camera") or {}
+    if isinstance(worker_stats, dict) and worker_stats:
+        return max(1, len(worker_stats))
+
+    active_frame_ids = row.get("active_frame_ids") or row.get("frame_ids") or []
+    detect_input_count = _to_int(row.get("detect_input_count"))
+    if active_frame_ids and detect_input_count > 0:
+        return max(1, int(round(detect_input_count / float(len(active_frame_ids)))))
+    return 1
+
+
 def _avg_ms(rows: list[dict[str, Any]], key: str) -> float:
     return _mean([_to_float(row.get(key)) * 1000.0 for row in rows])
 
@@ -280,11 +294,12 @@ def summarize_runtime(rows: list[dict[str, Any]], *, tail_frames: int) -> dict[s
     selected, cutoff_frame_id = select_tail_gops(rows, tail_frames)
     first = selected[0] if selected else (rows[0] if rows else {})
 
-    camera_frame_count = sum(
-        sum(1 for frame_id in row.get("frame_ids", []) if _to_int(frame_id) >= cutoff_frame_id)
+    per_camera_frame_count = sum(len(row.get("frame_ids", [])) for row in selected)
+    total_camera_frame_count = sum(
+        len(row.get("frame_ids", [])) * infer_stream_count(row)
         for row in selected
     )
-    total_frame_count = sum(_to_int(row.get("detect_input_count")) for row in selected)
+    detect_input_frame_count = sum(_to_int(row.get("detect_input_count")) for row in selected)
 
     cpu_seconds = 0.0
     gpu_seconds = 0.0
@@ -315,22 +330,25 @@ def summarize_runtime(rows: list[dict[str, Any]], *, tail_frames: int) -> dict[s
     opened_bins = sum(_to_int(row.get("opened_bin_count")) for row in selected)
     bin_width = _to_int(first.get("bin_width"))
     bin_height = _to_int(first.get("bin_height"))
-    streams = int(round(total_frame_count / camera_frame_count)) if camera_frame_count > 0 else 0
+    streams = int(round(total_camera_frame_count / per_camera_frame_count)) if per_camera_frame_count > 0 else 0
+    camera_fps = total_camera_frame_count / pipeline_seconds if pipeline_seconds > 0 else 0.0
+    main_path_camera_fps = total_camera_frame_count / main_path_seconds if main_path_seconds > 0 else 0.0
     return {
         "baseline_mode": first.get("baseline_mode", first.get("baseline", "unknown")),
         "gops": len(selected),
         "tail_frames": int(tail_frames),
         "cutoff_frame_id": int(cutoff_frame_id),
-        "camera_frames": int(camera_frame_count),
-        "total_frames": int(total_frame_count),
+        "per_camera_frames": int(per_camera_frame_count),
+        "total_camera_frames": int(total_camera_frame_count),
+        "detect_input_frames": int(detect_input_frame_count),
         "streams": streams,
         "throughput": {
             "pipeline_seconds": pipeline_seconds,
             "main_path_seconds": main_path_seconds,
             "cpu_seconds": cpu_seconds,
             "gpu_seconds": gpu_seconds,
-            "video_fps": camera_frame_count / pipeline_seconds if pipeline_seconds > 0 else 0.0,
-            "main_path_video_fps": camera_frame_count / main_path_seconds if main_path_seconds > 0 else 0.0,
+            "camera_fps": camera_fps,
+            "main_path_camera_fps": main_path_camera_fps,
         },
         "breakdown_ms": summarize_breakdown(selected),
         "worker_ms": {
@@ -360,7 +378,7 @@ def summarize_runtime(rows: list[dict[str, Any]], *, tail_frames: int) -> dict[s
             ]),
             "raw_proposal_count_sum": raw_proposals,
             "raw_proposal_count_mean_per_gop": raw_proposals / len(selected) if selected else 0.0,
-            "workload_density_raw_proposals_per_camera_frame": raw_proposals / total_frame_count if total_frame_count > 0 else 0.0,
+            "workload_density_raw_proposals_per_camera_frame": raw_proposals / total_camera_frame_count if total_camera_frame_count > 0 else 0.0,
         },
     }
 
@@ -402,7 +420,8 @@ def summarize_latency(rows: list[dict[str, Any]], *, tail_frames: int, deadline_
         "available": bool(selected),
         "tail_frames": int(tail_frames),
         "cutoff_frame_id": int(cutoff_frame_id),
-        "camera_frames": len(selected),
+        "per_camera_frames": len({str(row.get("frame_id", "")) for row in selected if row.get("frame_id")}),
+        "total_camera_frames": len(selected),
         "deadline_ms": float(deadline_ms),
         "main_path": {
             "p50_ms": _percentile(main, 0.50),
@@ -455,8 +474,9 @@ def build_summary(
         "tail_frames": int(tail_frames),
         "deadline_ms": float(deadline_ms),
         "gops": runtime["gops"],
-        "camera_frames": runtime["camera_frames"],
-        "total_frames": runtime["total_frames"],
+        "per_camera_frames": runtime["per_camera_frames"],
+        "total_camera_frames": runtime["total_camera_frames"],
+        "detect_input_frames": runtime["detect_input_frames"],
         "streams": runtime["streams"],
         "cutoff_frame_id": runtime["cutoff_frame_id"],
     }
@@ -466,7 +486,8 @@ def build_summary(
         "f1": overall_accuracy.get("f1"),
         "precision": overall_accuracy.get("precision"),
         "recall": overall_accuracy.get("recall"),
-        "video_fps": runtime["throughput"]["video_fps"],
+        "camera_fps": runtime["throughput"]["camera_fps"],
+        "streams": runtime["streams"],
         "main_path_p95_ms": latency["main_path"]["p95_ms"],
         "main_path_p99_ms": latency["main_path"]["p99_ms"],
         "deadline_miss_rate": latency["main_path"]["deadline_miss_rate"],
@@ -547,7 +568,7 @@ def main() -> None:
         "[RACE Summary JSON] "
         f"saved={output} "
         f"method={summary['summary']['method']} "
-        f"video_fps={summary['summary']['video_fps']:.3f} "
+        f"camera_fps={summary['summary']['camera_fps']:.3f} "
         f"main_path_p95={summary['summary']['main_path_p95_ms']:.3f}ms "
         f"f1={summary['summary']['f1'] if summary['summary']['f1'] is not None else 'n/a'}"
     )

@@ -168,7 +168,7 @@ def write_run_summary(args: Any, eval_csv_path: Path | None) -> Path:
         "[RACE Summary JSON] "
         f"saved={summary_path} "
         f"method={summary['summary']['method']} "
-        f"video_fps={summary['summary']['video_fps']:.3f} "
+        f"camera_fps={summary['summary']['camera_fps']:.3f} "
         f"main_path_p95={summary['summary']['main_path_p95_ms']:.3f}ms "
         f"f1={summary['summary']['f1'] if summary['summary']['f1'] is not None else 'n/a'}"
     )

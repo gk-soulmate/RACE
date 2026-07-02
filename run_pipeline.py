@@ -289,15 +289,17 @@ def main() -> None:
             f"tail_frames={THROUGHPUT_TAIL_FRAMES} "
             f"cutoff_frame={int(throughput.get('cutoff_frame_id', 0))} "
             f"gops={int(throughput['gops'])} "
-            f"frames={int(throughput['frames'])} "
-            f"camera_frames={int(throughput['camera_frames'])} "
+            f"per_camera_frames={int(throughput['per_camera_frames'])} "
+            f"total_camera_frames={int(throughput['total_camera_frames'])} "
+            f"detect_input_frames={int(throughput['detect_input_frames'])} "
+            f"streams={int(throughput['streams'])} "
             f"cpu={float(throughput['cpu_seconds']) * 1000.0:.3f}ms "
             f"gpu={float(throughput['gpu_seconds']) * 1000.0:.3f}ms"
         )
         print(
             "[RACE Summary Throughput Tail] "
             f"overlap_time={float(throughput['overlap_seconds']) * 1000.0:.3f}ms "
-            f"video_fps={float(throughput['video_fps_overlap']):.2f}"
+            f"camera_fps={float(throughput['camera_fps_overlap']):.2f}"
         )
         print(
             "[RACE Summary Transfer Tail] "
@@ -308,7 +310,7 @@ def main() -> None:
         print(
             "[RACE Summary Throughput Tail Sequential] "
             f"sequential_time={float(throughput['sequential_seconds']) * 1000.0:.3f}ms "
-            f"video_fps={float(throughput['video_fps_sequential']):.2f}"
+            f"camera_fps={float(throughput['camera_fps_sequential']):.2f}"
         )
         latency = summarize_tail_frame_latency(
             orchestrator.frame_latency_records,
@@ -318,8 +320,8 @@ def main() -> None:
             "[RACE Summary Main-Path Latency Tail] "
             f"tail_frames={THROUGHPUT_TAIL_FRAMES} "
             f"cutoff_frame={int(latency['cutoff_frame_id'])} "
-            f"frames={int(latency['frames'])} "
-            f"camera_frames={int(latency['camera_frames'])} "
+            f"per_camera_frames={int(latency['per_camera_frames'])} "
+            f"total_camera_frames={int(latency['total_camera_frames'])} "
             f"main_path_p50={float(latency['frame_p50_ms']):.3f}ms "
             f"main_path_p95={float(latency['frame_p95_ms']):.3f}ms "
             f"main_path_p99={float(latency['frame_p99_ms']):.3f}ms"

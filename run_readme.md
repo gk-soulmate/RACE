@@ -107,16 +107,9 @@ detection accuracy.
 
 | Figure | Plot Type | Notes |
 |---|---|---|
-| F1 score vs throughput | Scatter | Run on Jetson Orin and RTX 5090. |
+| F1 score vs throughput | Scatter | Use aggregate `camera_fps`; run on Jetson Orin and RTX 5090. |
 | Latency CDF | CDF | Read `main_path_latency_ms` from `frame_latency.csv`. |
-| Throughput breakdown | Table or bar chart | Compare Per-frame SR, Selective SR, RegenHance-static, RACE w/o dedup, and RACE. |
-| Latency percentile and deadline miss rate | Bar + marker | Use p50/p95 latency and 100 ms deadline for 10 FPS video. |
-
-Deadline miss rate:
-
-```text
-deadline_miss_rate = count(main_path_latency_ms > 100 ms) / total_frames
-```
+| p95 latency vs throughput | Scatter | Use aggregate `camera_fps`; show whether each method can achieve high throughput without increasing tail latency. |
 
 ### Group B: Multi-Stream Scalability
 
@@ -124,10 +117,10 @@ Goal: show that RACE benefits more as cross-camera redundancy increases.
 
 | Figure | Plot Type | Notes |
 |---|---|---|
-| Throughput vs streams | Line or grouped bar | Compare RegenHance-static and RACE for 1/2/3/4 streams. |
+| Throughput vs streams | Line or grouped bar | Use aggregate `camera_fps`; compare RegenHance-static and RACE for 1/2/3/4 streams. |
 | Tail latency vs streams | Line | Plot p95 latency for 1/2/3/4 streams. |
 | SR workload vs streams | Bar or line | Track SR pixels, placed pixels, bins, and fill ratio. |
-| Throughput or fill ratio vs workload density | Grouped bar | Density is `raw_proposal_count / camera_frames_per_gop`. |
+| Throughput or fill ratio vs workload density | Grouped bar | Density is `raw_proposal_count / total_camera_frames_per_gop`. |
 
 For workload density, group GOPs into Low / Medium / High buckets and aggregate
 within each bucket.
