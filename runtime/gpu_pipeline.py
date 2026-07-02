@@ -386,6 +386,14 @@ def build_sr_launch_plan(
 
     if sr_launch_policy == "profile":
         return optimize_launch_plan(bin_count, sr_batch_latency_ms)
+    if sr_launch_policy == "fixed8":
+        if bin_count <= 0:
+            return []
+        if bin_count % 8 != 0:
+            raise ValueError(
+                f"fixed8 SR launch requires padded bin_count multiple of 8, got {bin_count}"
+            )
+        return [8] * (bin_count // 8)
     return [bin_count] if bin_count else []
 
 

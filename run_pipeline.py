@@ -144,6 +144,28 @@ def load_batch_latency_ms(latency_json_path: str) -> dict[int, float]:
     return latency_by_batch
 
 
+def resolve_camera_ids(homography_loader: HomographyArtifactLoader, requested: tuple[str, ...] | None) -> tuple[str, ...]:
+    """Resolve and validate the camera subset used by this run."""
+
+    available = tuple(
+        homography_loader.cameras
+        or sorted({cam for pair in homography_loader.iter_pairs() for cam in (pair.src_cam, pair.ref_cam)})
+    )
+    if not available:
+        raise ValueError("No cameras found in homography artifact")
+    if requested is None:
+        return available
+
+    available_set = set(available)
+    unknown = [camera_id for camera_id in requested if camera_id not in available_set]
+    if unknown:
+        raise ValueError(
+            f"Unknown cameras requested: {unknown}. "
+            f"Available cameras: {list(available)}"
+        )
+    return requested
+
+
 def main() -> None:
     """CLI entry point that wires artifacts, TRT engines, and the GOP runtime."""
 
@@ -151,13 +173,13 @@ def main() -> None:
     apply_cpu_thread_limit(args.cpu_threads)
     os.makedirs(args.output_dir, exist_ok=True)
     set_bin_size(args.bin_width, args.bin_height)
-    print(format_run_config(args), flush=True)
 
     homography_loader = HomographyArtifactLoader.from_file(args.homography_artifact)
+    camera_ids = resolve_camera_ids(homography_loader, args.cameras)
+    args.cameras = camera_ids
+    print(format_run_config(args), flush=True)
+
     matcher = ProposalMatcher(homography_loader)
-    camera_ids = parse_camera_ids(args.camera_ids) or homography_loader.cameras or sorted(
-        {cam for pair in homography_loader.iter_pairs() for cam in (pair.src_cam, pair.ref_cam)}
-    )
     proposal_generator = OnlineProposalGenerator(camera_ids)
 
     cuda.init()
@@ -213,6 +235,7 @@ def main() -> None:
             if args.baseline == "regenhance_static" else None
         ),
         latency_fps=args.latency_fps,
+        raw_budget_stats_path=args.raw_budget_stats,
     )
 
     try:

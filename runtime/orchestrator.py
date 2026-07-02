@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import os
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -20,6 +21,10 @@ from RACE.planning.race import (
     build_one_candidate_per_bin_plan,
     build_race_area_stats,
     build_ranked_candidates,
+)
+from RACE.planning.raw_proposal import (
+    build_raw_proposal_area_stats,
+    build_raw_proposal_plan,
 )
 from RACE.planning.regenhance_static import build_regenhance_static_plan
 from RACE.runtime.gpu_pipeline import (
@@ -101,6 +106,7 @@ class GOPOrchestrator:
         regenhance_sr_batch_size: int = 4,
         detector_batch_size: int | None = None,
         latency_fps: float = 10.0,
+        raw_budget_stats_path: str | None = None,
     ):
         self.video_dir = video_dir
         self.proposal_generator = proposal_generator
@@ -117,7 +123,7 @@ class GOPOrchestrator:
             {int(batch_size): float(latency) for batch_size, latency in sr_batch_latency_ms.items()}
             if sr_batch_latency_ms else None
         )
-        if sr_launch_policy not in {"exact", "profile"}:
+        if sr_launch_policy not in {"exact", "profile", "fixed8"}:
             raise ValueError(f"Unsupported SR launch policy: {sr_launch_policy}")
         self.sr_launch_policy = sr_launch_policy
         self.save_outputs = bool(save_outputs)
@@ -134,6 +140,12 @@ class GOPOrchestrator:
         self.baseline_mode = baseline_mode
         self.regenhance_mb_size = int(regenhance_mb_size)
         self.regenhance_sr_batch_size = int(regenhance_sr_batch_size)
+        self.raw_proposal_sr_batch_size = 8
+        self.raw_budget_by_gop = self._load_raw_budget_by_gop(raw_budget_stats_path)
+        if self.baseline_mode == "raw_proposal_sr" and not self.raw_budget_by_gop:
+            raise ValueError(
+                "raw_proposal_sr requires raw_budget_stats_path with Full RACE runtime_stats.json"
+            )
         self.detector_batch_size = int(detector_batch_size) if detector_batch_size else None
         self.latency_fps = float(latency_fps)
         if proposal_generator is not None and proposal_generator.camera_ids:
@@ -163,6 +175,28 @@ class GOPOrchestrator:
     @staticmethod
     def _single_view_clusters(frame_id: int, frame_props: dict[str, list[Proposal]]) -> list[Cluster]:
         return build_no_dedup_clusters(frame_id, frame_props, Cluster)
+
+    @staticmethod
+    def _load_raw_budget_by_gop(path: str | None) -> dict[int, int]:
+        """Load Full RACE per-GOP placement counts for raw proposal SR."""
+
+        if not path:
+            return {}
+        stats_path = Path(path)
+        payload = json.loads(stats_path.read_text(encoding="utf-8"))
+        if not isinstance(payload, list):
+            raise ValueError(f"Expected runtime_stats list in {stats_path}")
+        budget_by_gop: dict[int, int] = {}
+        for row in payload:
+            if not isinstance(row, dict) or "gop_index" not in row:
+                continue
+            budget = row.get("num_placements", row.get("placed_candidate_count"))
+            if budget is None:
+                continue
+            budget_by_gop[int(row["gop_index"])] = max(0, int(budget))
+        if not budget_by_gop:
+            raise ValueError(f"No per-GOP placement budget found in {stats_path}")
+        return budget_by_gop
 
     def _finalize_regenhance_static_raw_gop(self, raw: RawGOPInput) -> PreparedGOP:
         """Finalize a GOP with RegenHance-static MB selection and packing."""
@@ -248,6 +282,89 @@ class GOPOrchestrator:
                 "render_bin_seconds": float(plan.stats.get("render_bin_seconds", 0.0)),
                 "repack_count": int(plan.stats.get("repack_count", 0)),
                 "free_rect_count": int(plan.stats.get("free_rect_count", 0)),
+                "cpu_total_seconds": cpu_total,
+            },
+            area_stats=area_stats,
+            worker_stats=raw.worker_stats,
+        )
+
+    def _finalize_raw_proposal_sr_gop(self, raw: RawGOPInput) -> PreparedGOP:
+        """Finalize a GOP where each selected raw proposal owns one SR bin."""
+
+        if raw.gop_index not in self.raw_budget_by_gop:
+            raise KeyError(
+                f"Missing raw_proposal_sr budget for GOP {raw.gop_index}. "
+                "Run Full RACE first and pass its runtime_stats.json via --raw_budget_stats."
+            )
+        target_count = int(self.raw_budget_by_gop[raw.gop_index])
+        clusters_by_frame = {
+            frame_id: self._single_view_clusters(frame_id, raw.proposals.get(frame_id, {}))
+            for frame_id in raw.frame_ids
+        }
+        candidates, ranking_time = build_ranked_candidates(
+            raw.frame_ids,
+            clusters_by_frame,
+            raw.frames,
+            debug_gop_index=None,
+        )
+
+        plan = build_raw_proposal_plan(
+            candidates,
+            target_count=target_count,
+            sr_batch_size=self.raw_proposal_sr_batch_size,
+        )
+        packing_time = float(plan.stats.get("packing_seconds", 0.0))
+        finalize_seconds = ranking_time + packing_time
+        cpu_stage_total = raw.decode_seconds + raw.proposal_seconds + finalize_seconds
+        cpu_total = raw.collect_seconds + finalize_seconds
+        area_stats = build_raw_proposal_area_stats(
+            raw_proposal_count=raw.raw_proposal_count,
+            raw_proposal_area=raw.raw_proposal_area,
+            plan=plan,
+            target_count=target_count,
+        )
+
+        return PreparedGOP(
+            gop_index=raw.gop_index,
+            frame_ids=raw.frame_ids,
+            active_frame_ids=raw.active_frame_ids,
+            submitted_at=raw.submitted_at,
+            ready_at=time.time(),
+            frames=raw.frames,
+            frame_refs=raw.frame_refs,
+            proposals=raw.proposals,
+            clusters=clusters_by_frame,
+            candidates=plan.candidates,
+            bins=plan.bins,
+            placements=plan.placements,
+            deferred=plan.deferred_candidates,
+            cpu_stats={
+                "decode_seconds": raw.decode_seconds,
+                "proposal_seconds": raw.proposal_seconds,
+                "proposal_bgsub_seconds": raw.proposal_bgsub_seconds,
+                "proposal_morphology_seconds": raw.proposal_morphology_seconds,
+                "proposal_contour_seconds": raw.proposal_contour_seconds,
+                "proposal_consolidate_seconds": raw.proposal_consolidate_seconds,
+                "proposal_split_seconds": raw.proposal_split_seconds,
+                "proposal_materialize_seconds": raw.proposal_materialize_seconds,
+                "proposal_sync_overhead_seconds": raw.proposal_sync_overhead_seconds,
+                "proposal_collect_seconds": raw.collect_seconds,
+                "match_seconds": 0.0,
+                "ranking_seconds": ranking_time,
+                "packing_seconds": packing_time,
+                "finalize_seconds": finalize_seconds,
+                "cpu_stage_seconds": cpu_stage_total,
+                "worker_hidden_seconds": max(0.0, cpu_stage_total - cpu_total),
+                "candidate_sort_seconds": float(plan.stats.get("candidate_sort_seconds", 0.0)),
+                "admission_seconds": float(plan.stats.get("admission_seconds", 0.0)),
+                "compact_pack_seconds": float(plan.stats.get("compact_pack_seconds", 0.0)),
+                "render_bin_seconds": float(plan.stats.get("render_bin_seconds", 0.0)),
+                "repack_count": int(plan.stats.get("repack_count", 0)),
+                "free_rect_count": int(plan.stats.get("free_rect_count", 0)),
+                "raw_budget_count": int(plan.stats.get("raw_budget_count", target_count)),
+                "raw_selected_count": int(plan.stats.get("raw_selected_count", len(plan.selected_candidates))),
+                "raw_padding_bin_count": int(plan.stats.get("raw_padding_bin_count", 0)),
+                "raw_sr_batch_size": int(plan.stats.get("raw_sr_batch_size", self.raw_proposal_sr_batch_size)),
                 "cpu_total_seconds": cpu_total,
             },
             area_stats=area_stats,
@@ -457,6 +574,8 @@ class GOPOrchestrator:
 
         if self.baseline_mode == "regenhance_static":
             return self._finalize_regenhance_static_raw_gop(raw)
+        if self.baseline_mode == "raw_proposal_sr":
+            return self._finalize_raw_proposal_sr_gop(raw)
 
         clusters_by_frame: dict[int, list[Cluster]] = {}
         match_time = 0.0

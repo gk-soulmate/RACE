@@ -1,4 +1,8 @@
-# Full RACE
+## Pipeline Commands
+
+### Full RACE
+
+```bash
 python RACE/run_pipeline.py \
   --baseline race \
   --video_dir ./dataset/aligned_videos_640 \
@@ -9,8 +13,11 @@ python RACE/run_pipeline.py \
   --gt_dir ./dataset/aligned_gt_1920 \
   --platform jetson \
   --disable_save_outputs
+```
 
-# RegenHance-static
+### RegenHance-static
+
+```bash
 python RACE/run_pipeline.py \
   --baseline regenhance_static \
   --video_dir ./dataset/aligned_videos_640 \
@@ -21,8 +28,35 @@ python RACE/run_pipeline.py \
   --gt_dir ./dataset/aligned_gt_1920 \
   --platform jetson \
   --disable_save_outputs
+```
 
-# No cross-camera dedup
+### Multi-Stream Scalability
+
+Use `--cameras` to run a camera subset for Group B. Omit `--cameras` for the
+default four-stream run.
+
+```bash
+python RACE/run_pipeline.py \
+  --baseline race \
+  --cameras c001,c002 \
+  --video_dir ./dataset/aligned_videos_640 \
+  --homography_artifact ./RACE/artifacts/homography.json \
+  --sr_model ./temp_model/EDSR_256_b8.engine \
+  --det_model ./temp_model/yolo11n_1920x1088_nms.engine \
+  --output_dir ./RACE/results/jetson/race_s2 \
+  --gt_dir ./dataset/aligned_gt_1920 \
+  --platform jetson \
+  --disable_save_outputs
+```
+
+For 1/3/4 streams, change `--cameras` to `c001`, `c001,c002,c003`, or omit
+the option for all cameras. For RegenHance-static, use the same camera subsets
+and replace `--baseline`, `--sr_model`, and `--output_dir` with the
+RegenHance-static settings shown above.
+
+### RACE Without Cross-Camera Deduplication
+
+```bash
 python RACE/run_pipeline.py \
   --baseline object_no_cross_camera_dedup \
   --video_dir ./dataset_preprocessing/aligned_videos_640 \
@@ -33,38 +67,107 @@ python RACE/run_pipeline.py \
   --gt_dir ./dataset_preprocessing/aligned_gt_1920 \
   --platform jetson \
   --disable_save_outputs
+```
 
-# Baselines
-1. Frame-based
-2. NEMO
-3. NeuroScaler
-4. RegenHance
-5. RACE
+### Raw Proposal SR
 
-# 需要的实验图
-# Group A: End-to-End Effectiveness -> RACE 在不牺牲检测精度的情况下，提升系统吞吐并降低端到端延迟
-1. F1 score vs throughput 散点图(Jetson Orin+5090)
-2. Latency CDF -> 从frame_latency.csv读取main_path_latency_ms (Jetson Orin+5090)
-3. Throughput breakdown (表格)
-   Per-frame SR
-   Selective frame SR
-   RegenHance-static
-   RACE w/o cross-camera dedup (不去除冗余，--baseline object_no_cross_camera_dedup)
-   RACE
-4. Latency percentile bar (deadline miss rate) method vs p50/p95的latency柱状图-> 10fps的视频单帧实时100ms, main_path_latency_ms > 100ms, 然后算在所有frame的百分比
+Run Full RACE first and use its `runtime_stats.json` as the per-GOP target
+budget. For GOP `k`, `raw_proposal_sr` enhances the same number of targets as
+Full RACE placed in GOP `k`.
 
-# Group B: Multi-Stream Scalability -> Camera 越多，跨视角 redundancy 越明显，RACE 扩展性更好
-1. Throughput vs streams RegenHance+RACE柱状图 (stream 1/2/3/4)
-2. tail latency vs streams RegenHance+RACE折线图 (stream 1/2/3/4)
-3. SR workload vs streams (SR pixels/placed pixels/bins/fill ratio) 暂定fill ratio 说明随着stream的扩展，RACE的设计SR浪费越少
-4. Throughput vs workload density (density = raw_proposal_count/camera_frames_per_gop) 按gop统计low/medium/high分别占33%，然后看gop的吞吐量（frame/main_path_latency）
+```bash
+python RACE/run_pipeline.py \
+  --baseline raw_proposal_sr \
+  --raw_budget_stats ./RACE/output_runtime_race_budget/runtime_stats.json \
+  --video_dir ./dataset_preprocessing/aligned_videos_640 \
+  --homography_artifact ./RACE/artifacts/homography.json \
+  --sr_model ./temp_model/EDSR_256_b8.engine \
+  --det_model ./temp_model/yolo11n_1920x1088_nms.engine \
+  --output_dir ./RACE/output_runtime_raw_proposal_sr \
+  --gt_dir ./dataset_preprocessing/aligned_gt_1920 \
+  --disable_save_outputs
+```
 
-# Group C: Component-Wise Ablation
-1. RACE component bar chart
-    Raw proposal SR -pad到256x256然后逐个SR
-    +packing 640x360/4batch下SR
-    +Dedup 去除冗余 640x360/4batch下SR
-    +Dynamic plan 256x256/不固定batch下SR (RACE)
-2. Throughput vs CPU threads (1/4/8/12/16) 暂定
-3. SR GPU usage vs baseline 柱状图-5个baseline (SR GPU time/main pipeline GPU time) 所有gop的两个时间总和的比值
-4. Real-time CPU/GPU utilization
+## Baselines
+
+| Baseline | Description |
+|---|---|
+| Frame-based SR | Enhance every frame before detection. |
+| NEMO | Frame selection based neural enhancement baseline. |
+| NeuroScaler | Selective frame enhancement baseline. |
+| RegenHance-static | MB-based static region enhancement baseline. |
+| RACE | Cross-camera deduplication, compact packing, and dynamic SR planning. |
+
+## Planned Figures
+
+### Group A: End-to-End Effectiveness
+
+Goal: show that RACE improves throughput and latency without sacrificing
+detection accuracy.
+
+| Figure | Plot Type | Notes |
+|---|---|---|
+| F1 score vs throughput | Scatter | Run on Jetson Orin and RTX 5090. |
+| Latency CDF | CDF | Read `main_path_latency_ms` from `frame_latency.csv`. |
+| Throughput breakdown | Table or bar chart | Compare Per-frame SR, Selective SR, RegenHance-static, RACE w/o dedup, and RACE. |
+| Latency percentile and deadline miss rate | Bar + marker | Use p50/p95 latency and 100 ms deadline for 10 FPS video. |
+
+Deadline miss rate:
+
+```text
+deadline_miss_rate = count(main_path_latency_ms > 100 ms) / total_frames
+```
+
+### Group B: Multi-Stream Scalability
+
+Goal: show that RACE benefits more as cross-camera redundancy increases.
+
+| Figure | Plot Type | Notes |
+|---|---|---|
+| Throughput vs streams | Line or grouped bar | Compare RegenHance-static and RACE for 1/2/3/4 streams. |
+| Tail latency vs streams | Line | Plot p95 latency for 1/2/3/4 streams. |
+| SR workload vs streams | Bar or line | Track SR pixels, placed pixels, bins, and fill ratio. |
+| Throughput or fill ratio vs workload density | Grouped bar | Density is `raw_proposal_count / camera_frames_per_gop`. |
+
+For workload density, group GOPs into Low / Medium / High buckets and aggregate
+within each bucket.
+
+### Group C: Component-Wise Ablation
+
+Goal: show that RACE's gains come from complementary components rather than a
+single engineering optimization.
+
+| Figure | Plot Type | Notes |
+|---|---|---|
+| RACE component bar chart | Bar | Compare Raw proposal SR, No cross-camera dedup, Static plan, and Full RACE. |
+| Throughput vs CPU threads | Line | Planned microbenchmark for ROI extraction scaling. |
+| SR GPU usage vs baseline | Bar | Use accumulated SR time divided by accumulated GPU pipeline time. |
+| Real-time CPU/GPU utilization | Timeline | Collect platform utilization during end-to-end runs. |
+
+Suggested component chain:
+
+```text
+Raw proposal SR:
+  pad each selected proposal to 256x256 and run fixed batch-8 SR
+
+No cross-camera dedup:
+  --baseline object_no_cross_camera_dedup
+
+Static plan:
+  --baseline regenhance_static
+
+Full RACE:
+  --baseline race
+```
+
+SR GPU time share:
+
+```text
+sr_gpu_time_share =
+  sum(sr_seconds) /
+  sum(detect_frame_h2d_seconds
+      + detect_frame_gpu_convert_seconds
+      + sr_seconds
+      + detect_blend_seconds
+      + detect_seconds)
+```

@@ -91,13 +91,11 @@ def run_detection_eval_if_requested(args: Any) -> Path | None:
     if not gt_dir.exists():
         raise FileNotFoundError(f"Missing GT directory for evaluation: {gt_dir}")
 
-    run_cameras = getattr(args, "camera_ids", None)
-    if DEFAULT_EVAL_CAMERAS:
-        cameras = {item.strip() for item in DEFAULT_EVAL_CAMERAS.split(",") if item.strip()}
-    elif run_cameras:
-        cameras = {item.strip() for item in run_cameras.split(",") if item.strip()}
-    else:
-        cameras = None
+    args_cameras = getattr(args, "cameras", None)
+    cameras = set(args_cameras) if args_cameras else (
+        {item.strip() for item in DEFAULT_EVAL_CAMERAS.split(",") if item.strip()}
+        if DEFAULT_EVAL_CAMERAS else None
+    )
     class_ids = parse_int_set(getattr(args, "class_ids", DEFAULT_EVAL_CLASS_IDS))
     iou_thresh = float(getattr(args, "eval_iou_thresh", DEFAULT_EVAL_IOU_THRESH))
     nms_iou_thresh = DEFAULT_EVAL_NMS_IOU_THRESH if DEFAULT_EVAL_NMS_IOU_THRESH > 0.0 else None
@@ -165,6 +163,9 @@ def write_run_summary(args: Any, eval_csv_path: Path | None) -> Path:
         method=args.baseline,
         platform=args.platform,
     )
+    if getattr(args, "cameras", None):
+        summary["metadata"]["cameras"] = list(args.cameras)
+        summary["summary"]["streams"] = len(args.cameras)
     summary_path.parent.mkdir(parents=True, exist_ok=True)
     summary_path.write_text(json.dumps(summary, indent=2), encoding="utf-8")
     print(
