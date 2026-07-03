@@ -55,17 +55,9 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
         help=(
             "Pipeline variant to run. RegenHance-static uses all proposals, "
             "16x16 MB selection, and fixed batch-4 SR. raw_proposal_sr "
-            "enhances top-N raw proposals independently with fixed batch-8 SR. "
+            "enhances all raw proposals independently with fixed batch-8 SR. "
             "race_no_compact_packing keeps RACE dedup/ranking/admission but gives "
             "each selected candidate its own SR bin."
-        ),
-    )
-    parser.add_argument(
-        "--raw_budget_stats",
-        default=None,
-        help=(
-            "Full RACE runtime_stats.json used by raw_proposal_sr. "
-            "For each GOP, num_placements defines the number of raw proposals to enhance."
         ),
     )
     parser.add_argument(
@@ -122,11 +114,6 @@ def normalize_run_args(args: argparse.Namespace) -> argparse.Namespace:
         args.bin_height = 256 if args.bin_height is None else args.bin_height
         args.sr_batch_sizes = (RAW_PROPOSAL_SR_BATCH_SIZE,)
         args.sr_launch_policy = RAW_PROPOSAL_SR_LAUNCH_POLICY
-        if not args.raw_budget_stats:
-            raise ValueError(
-                "--baseline raw_proposal_sr requires --raw_budget_stats "
-                "from a Full RACE run so each GOP enhances the same number of targets."
-            )
     else:
         args.bin_width = 256 if args.bin_width is None else args.bin_width
         args.bin_height = 256 if args.bin_height is None else args.bin_height
@@ -152,6 +139,5 @@ def format_run_config(args: argparse.Namespace) -> str:
         f"cameras={','.join(args.cameras) if args.cameras else 'all'} "
         f"sr_model={args.sr_model} "
         f"det_conf={args.conf_thresh} "
-        f"raw_budget_stats={args.raw_budget_stats} "
         "frame_transfer=direct"
     )

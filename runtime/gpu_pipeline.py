@@ -625,7 +625,7 @@ def run_detect_stage(
                             "gop_index": int(prepared.gop_index),
                             "frame_id": int(frame_id),
                             "camera_id": cam_id,
-                            "video_fps": float(latency_fps),
+                            "source_fps": float(latency_fps),
                             "gop_tail_frame_id": int(gop_tail_frame_id),
                             "gop_tail_wait_ms": float(gop_tail_wait_ms),
                             "cpu_postprocess_ms": float(cpu_postprocess_ms),

@@ -26,6 +26,20 @@ def fmt_ms(seconds: float | int | None) -> str:
     return f"{float(seconds or 0.0) * 1000.0:.1f}ms"
 
 
+def infer_stream_count(summary: dict[str, Any]) -> int:
+    """Infer how many camera streams contributed to a GOP summary."""
+
+    worker_stats = summary.get("worker_stats_by_camera", {}) or {}
+    if isinstance(worker_stats, dict) and worker_stats:
+        return max(1, len(worker_stats))
+
+    active_frame_ids = summary.get("active_frame_ids") or summary.get("frame_ids") or []
+    detect_input_count = int(summary.get("detect_input_count", 0) or 0)
+    if active_frame_ids and detect_input_count > 0:
+        return max(1, int(round(detect_input_count / float(len(active_frame_ids)))))
+    return 1
+
+
 def format_gop_summary(summary: dict[str, Any]) -> str:
     """Format the compact per-GOP runtime summary printed during execution."""
 
@@ -67,8 +81,10 @@ def format_gop_summary(summary: dict[str, Any]) -> str:
         + summary.get("detect_seconds", 0.0) * 1000.0
     )
     total_ms = visible_cpu_ms + visible_gpu_ms
-    active_frame_count = len(summary.get("active_frame_ids") or summary.get("frame_ids", []))
-    fps = active_frame_count * 1000.0 / total_ms if total_ms > 0.0 else 0.0
+    per_camera_frame_count = len(summary.get("frame_ids", []))
+    stream_count = infer_stream_count(summary)
+    total_camera_frame_count = per_camera_frame_count * stream_count
+    camera_fps = total_camera_frame_count * 1000.0 / total_ms if total_ms > 0.0 else 0.0
     worker_overlapped_ms = max(0.0, worker_slow_ms - proposal_collect_ms)
     worker_other_ms = max(
         0.0,
@@ -81,7 +97,8 @@ def format_gop_summary(summary: dict[str, Any]) -> str:
             "============================================"
         ),
         (
-            f"frames={len(summary.get('frame_ids', []))} "
+            f"per_camera_frames={per_camera_frame_count} "
+            f"total_camera_frames={total_camera_frame_count} "
             f"mode={summary.get('baseline_mode', 'race')} "
             f"props={summary.get('raw_proposal_count', 0)} "
             f"cand={summary.get('num_candidates', 0)} "
@@ -100,7 +117,7 @@ def format_gop_summary(summary: dict[str, Any]) -> str:
             f"visible: cpu={visible_cpu_ms:.1f}ms "
             f"gpu={visible_gpu_ms:.1f}ms "
             f"total={total_ms:.1f}ms "
-            f"fps={fps:.1f}"
+            f"camera_fps={camera_fps:.1f}"
         ),
         (
             f"cpu: proposal_collect={proposal_collect_ms:.1f}ms "
@@ -163,16 +180,18 @@ def summarize_tail_throughput(
     if not summaries:
         return {
             "gops": 0,
-            "frames": 0,
-            "camera_frames": 0,
+            "per_camera_frames": 0,
+            "total_camera_frames": 0,
+            "detect_input_frames": 0,
+            "streams": 0,
             "cpu_seconds": 0.0,
             "gpu_seconds": 0.0,
             "overlap_seconds": 0.0,
             "sequential_seconds": 0.0,
             "transfer_frame_copy_seconds": 0.0,
             "transfer_compare_seconds": 0.0,
-            "video_fps_overlap": 0.0,
-            "video_fps_sequential": 0.0,
+            "camera_fps_overlap": 0.0,
+            "camera_fps_sequential": 0.0,
         }
 
     max_frame_id = max(int(frame_id) for summary in summaries for frame_id in summary.get("frame_ids", []))
@@ -182,11 +201,16 @@ def summarize_tail_throughput(
         if summary.get("frame_ids") and max(int(frame_id) for frame_id in summary["frame_ids"]) >= cutoff_frame_id
     ]
 
-    temporal_frame_count = sum(
-        sum(1 for frame_id in summary.get("frame_ids", []) if int(frame_id) >= cutoff_frame_id)
+    per_camera_frame_count = sum(len(summary.get("frame_ids", [])) for summary in selected)
+    total_camera_frame_count = sum(
+        len(summary.get("frame_ids", [])) * infer_stream_count(summary)
         for summary in selected
     )
-    camera_frame_count = sum(int(summary.get("detect_input_count", 0)) for summary in selected)
+    detect_input_frame_count = sum(int(summary.get("detect_input_count", 0)) for summary in selected)
+    stream_count = (
+        int(round(total_camera_frame_count / float(per_camera_frame_count)))
+        if per_camera_frame_count > 0 else 0
+    )
     cpu_seconds = 0.0
     gpu_seconds = 0.0
     transfer_frame_copy_seconds = 0.0
@@ -208,11 +232,19 @@ def summarize_tail_throughput(
     overlap_seconds = cpu_seconds + gpu_seconds
     sequential_seconds = cpu_seconds + gpu_seconds
     transfer_compare_seconds = transfer_frame_copy_seconds
+    camera_fps_overlap = (
+        float(total_camera_frame_count) / overlap_seconds if overlap_seconds > 0 else 0.0
+    )
+    camera_fps_sequential = (
+        float(total_camera_frame_count) / sequential_seconds if sequential_seconds > 0 else 0.0
+    )
 
     return {
         "gops": len(selected),
-        "frames": temporal_frame_count,
-        "camera_frames": camera_frame_count,
+        "per_camera_frames": per_camera_frame_count,
+        "total_camera_frames": total_camera_frame_count,
+        "detect_input_frames": detect_input_frame_count,
+        "streams": stream_count,
         "cutoff_frame_id": cutoff_frame_id,
         "cpu_seconds": cpu_seconds,
         "gpu_seconds": gpu_seconds,
@@ -220,8 +252,8 @@ def summarize_tail_throughput(
         "sequential_seconds": sequential_seconds,
         "transfer_frame_copy_seconds": transfer_frame_copy_seconds,
         "transfer_compare_seconds": transfer_compare_seconds,
-        "video_fps_overlap": float(camera_frame_count) / overlap_seconds if overlap_seconds > 0 else 0.0,
-        "video_fps_sequential": float(camera_frame_count) / sequential_seconds if sequential_seconds > 0 else 0.0,
+        "camera_fps_overlap": camera_fps_overlap,
+        "camera_fps_sequential": camera_fps_sequential,
     }
 
 
@@ -249,8 +281,8 @@ def summarize_tail_frame_latency(
 
     if not records:
         return {
-            "frames": 0,
-            "camera_frames": 0,
+            "per_camera_frames": 0,
+            "total_camera_frames": 0,
             "cutoff_frame_id": 0,
             "frame_p50_ms": 0.0,
             "frame_p95_ms": 0.0,
@@ -270,6 +302,8 @@ def summarize_tail_frame_latency(
         record for record in records
         if int(record["frame_id"]) >= cutoff_frame_id
     ]
+    per_camera_frame_count = len({int(record["frame_id"]) for record in selected})
+    total_camera_frame_count = len(selected)
     frame_values = [
         float(record.get("main_path_latency_ms", record.get("frame_latency_ms", 0.0)))
         for record in selected
@@ -285,8 +319,8 @@ def summarize_tail_frame_latency(
         for record in selected
     ]
     return {
-        "frames": len({int(record["frame_id"]) for record in selected}),
-        "camera_frames": len(selected),
+        "per_camera_frames": per_camera_frame_count,
+        "total_camera_frames": total_camera_frame_count,
         "cutoff_frame_id": cutoff_frame_id,
         "frame_p50_ms": percentile(frame_values, 0.50),
         "frame_p95_ms": percentile(frame_values, 0.95),

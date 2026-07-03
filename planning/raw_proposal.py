@@ -16,9 +16,9 @@ RAW_BIN_AREA_256_256 = 256 * 256
 class RawProposalPlan:
     """End-to-end raw proposal SR plan.
 
-    Each selected proposal owns one SR canvas. This isolates the benefit of
-    compact packing by keeping the enhanced target count aligned with Full RACE
-    while disabling both cross-camera deduplication and multi-object packing.
+    Each raw proposal owns one SR canvas. This isolates the cost of enhancing
+    raw proposals directly, without cross-camera deduplication or compact
+    multi-object packing.
     """
 
     candidates: list[CandidatePatch]
@@ -59,7 +59,7 @@ def build_raw_proposal_plan(
     target_count: int,
     sr_batch_size: int = 8,
 ) -> RawProposalPlan:
-    """Select top-N raw proposals and assign each to an independent SR bin."""
+    """Assign raw proposals to independent SR bins, up to target_count."""
 
     started = time.perf_counter()
     candidates = list(candidates)
@@ -137,7 +137,7 @@ def build_raw_proposal_plan(
         "render_bin_seconds": 0.0,
         "repack_count": 0,
         "free_rect_count": len(bins),
-        "raw_budget_count": target_count,
+        "raw_target_count": target_count,
         "raw_selected_count": len(selected),
         "raw_padding_bin_count": padding_bins,
         "raw_sr_batch_size": sr_batch_size,
@@ -188,7 +188,7 @@ def build_raw_proposal_area_stats(
         "raw_bins_256x256": _estimate_bin_count(raw_proposal_area, RAW_BIN_AREA_256_256),
         "dedup_bins_640x360": _estimate_bin_count(candidate_area, RAW_BIN_AREA_640_360),
         "dedup_bins_256x256": _estimate_bin_count(candidate_area, RAW_BIN_AREA_256_256),
-        "raw_budget_count": int(target_count),
+        "raw_target_count": int(target_count),
         "raw_selected_count": len(plan.selected_candidates),
         "raw_padding_bin_count": int(plan.stats.get("raw_padding_bin_count", 0)),
         "raw_sr_batch_size": int(plan.stats.get("raw_sr_batch_size", 8)),

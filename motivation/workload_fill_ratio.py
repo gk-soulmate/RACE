@@ -33,7 +33,7 @@ class GOPPoint:
     method_label: str
     gop_index: int
     raw_proposals: int
-    camera_frames: int
+    total_camera_frames: int
     workload_density: float
     fill_ratio: float
     fill_ratio_raw: float
@@ -61,7 +61,7 @@ def infer_camera_count(row: dict[str, Any], default: int = 4) -> int:
     return default
 
 
-def infer_camera_frames(row: dict[str, Any]) -> int:
+def infer_total_camera_frames(row: dict[str, Any]) -> int:
     frame_ids = row.get("active_frame_ids") or row.get("frame_ids") or []
     frame_count = len(frame_ids) if isinstance(frame_ids, list) else int(row.get("frames", 0) or 0)
     return max(1, frame_count * infer_camera_count(row))
@@ -117,7 +117,7 @@ def collect_points(
     points: list[GOPPoint] = []
     for row in rows:
         raw_props = int(row.get("raw_proposal_count", 0) or 0)
-        camera_frames = infer_camera_frames(row)
+        total_camera_frames = infer_total_camera_frames(row)
         fill, raw_fill, source, clipped, placed_pixels = get_fill_ratio(row, clip=clip)
         points.append(
             GOPPoint(
@@ -125,8 +125,8 @@ def collect_points(
                 method_label=method_label,
                 gop_index=int(row.get("gop_index", -1)),
                 raw_proposals=raw_props,
-                camera_frames=camera_frames,
-                workload_density=raw_props / float(camera_frames),
+                total_camera_frames=total_camera_frames,
+                workload_density=raw_props / float(total_camera_frames),
                 fill_ratio=fill,
                 fill_ratio_raw=raw_fill,
                 fill_source=source,
