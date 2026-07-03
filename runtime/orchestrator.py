@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import json
 import os
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -104,7 +103,6 @@ class GOPOrchestrator:
         regenhance_sr_batch_size: int = 4,
         detector_batch_size: int | None = None,
         latency_fps: float = 10.0,
-        raw_budget_stats_path: str | None = None,
     ):
         self.video_dir = video_dir
         self.proposal_generator = proposal_generator
@@ -131,11 +129,6 @@ class GOPOrchestrator:
         self.regenhance_mb_size = int(regenhance_mb_size)
         self.regenhance_sr_batch_size = int(regenhance_sr_batch_size)
         self.raw_proposal_sr_batch_size = 8
-        self.raw_budget_by_gop = self._load_raw_budget_by_gop(raw_budget_stats_path)
-        if self.baseline_mode == "raw_proposal_sr" and not self.raw_budget_by_gop:
-            raise ValueError(
-                "raw_proposal_sr requires raw_budget_stats_path with Full RACE runtime_stats.json"
-            )
         self.detector_batch_size = int(detector_batch_size) if detector_batch_size else None
         self.latency_fps = float(latency_fps)
         if proposal_generator is not None and proposal_generator.camera_ids:
@@ -165,28 +158,6 @@ class GOPOrchestrator:
     @staticmethod
     def _single_view_clusters(frame_id: int, frame_props: dict[str, list[Proposal]]) -> list[Cluster]:
         return build_no_dedup_clusters(frame_id, frame_props, Cluster)
-
-    @staticmethod
-    def _load_raw_budget_by_gop(path: str | None) -> dict[int, int]:
-        """Load Full RACE per-GOP placement counts for raw proposal SR."""
-
-        if not path:
-            return {}
-        stats_path = Path(path)
-        payload = json.loads(stats_path.read_text(encoding="utf-8"))
-        if not isinstance(payload, list):
-            raise ValueError(f"Expected runtime_stats list in {stats_path}")
-        budget_by_gop: dict[int, int] = {}
-        for row in payload:
-            if not isinstance(row, dict) or "gop_index" not in row:
-                continue
-            budget = row.get("num_placements", row.get("placed_candidate_count"))
-            if budget is None:
-                continue
-            budget_by_gop[int(row["gop_index"])] = max(0, int(budget))
-        if not budget_by_gop:
-            raise ValueError(f"No per-GOP placement budget found in {stats_path}")
-        return budget_by_gop
 
     def _finalize_regenhance_static_raw_gop(self, raw: RawGOPInput) -> PreparedGOP:
         """Finalize a GOP with RegenHance-static MB selection and packing."""
@@ -279,14 +250,8 @@ class GOPOrchestrator:
         )
 
     def _finalize_raw_proposal_sr_gop(self, raw: RawGOPInput) -> PreparedGOP:
-        """Finalize a GOP where each selected raw proposal owns one SR bin."""
+        """Finalize a GOP where each raw proposal owns one SR bin."""
 
-        if raw.gop_index not in self.raw_budget_by_gop:
-            raise KeyError(
-                f"Missing raw_proposal_sr budget for GOP {raw.gop_index}. "
-                "Run Full RACE first and pass its runtime_stats.json via --raw_budget_stats."
-            )
-        target_count = int(self.raw_budget_by_gop[raw.gop_index])
         clusters_by_frame = {
             frame_id: self._single_view_clusters(frame_id, raw.proposals.get(frame_id, {}))
             for frame_id in raw.frame_ids
@@ -297,6 +262,7 @@ class GOPOrchestrator:
             raw.frames,
             debug_gop_index=None,
         )
+        target_count = len(candidates)
 
         plan = build_raw_proposal_plan(
             candidates,
@@ -351,7 +317,7 @@ class GOPOrchestrator:
                 "render_bin_seconds": float(plan.stats.get("render_bin_seconds", 0.0)),
                 "repack_count": int(plan.stats.get("repack_count", 0)),
                 "free_rect_count": int(plan.stats.get("free_rect_count", 0)),
-                "raw_budget_count": int(plan.stats.get("raw_budget_count", target_count)),
+                "raw_target_count": int(plan.stats.get("raw_target_count", target_count)),
                 "raw_selected_count": int(plan.stats.get("raw_selected_count", len(plan.selected_candidates))),
                 "raw_padding_bin_count": int(plan.stats.get("raw_padding_bin_count", 0)),
                 "raw_sr_batch_size": int(plan.stats.get("raw_sr_batch_size", self.raw_proposal_sr_batch_size)),

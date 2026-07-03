@@ -200,7 +200,6 @@ def main() -> None:
             if args.baseline == "regenhance_static" else None
         ),
         latency_fps=args.latency_fps,
-        raw_budget_stats_path=args.raw_budget_stats,
     )
 
     try:

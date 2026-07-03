@@ -71,14 +71,13 @@ python RACE/run_pipeline.py \
 
 ### Raw Proposal SR
 
-Run Full RACE first and use its `runtime_stats.json` as the per-GOP target
-budget. For GOP `k`, `raw_proposal_sr` enhances the same number of targets as
-Full RACE placed in GOP `k`.
+Enhance every raw proposal independently, without cross-camera deduplication or
+compact packing. Each valid proposal is padded into its own 256x256 SR canvas
+and SR is launched with fixed batch size 8.
 
 ```bash
 python RACE/run_pipeline.py \
   --baseline raw_proposal_sr \
-  --raw_budget_stats ./RACE/output_runtime_race_budget/runtime_stats.json \
   --video_dir ./dataset_preprocessing/aligned_videos_640 \
   --homography_artifact ./RACE/artifacts/homography.json \
   --sr_model ./temp_model/EDSR_256_b8.engine \
