@@ -88,6 +88,12 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
         default=None,
         help="Optional CPU thread hint for OpenCV/PyTorch/BLAS-backed stages.",
     )
+    parser.add_argument(
+        "--proposal_threads_per_camera",
+        type=int,
+        default=1,
+        help="OpenCV thread budget for each per-camera proposal worker.",
+    )
     parser.add_argument("--conf_thresh", type=float, default=0.4)
     parser.add_argument("--class_ids", default="1,2,3,5,6,7")
     parser.add_argument("--eval_iou_thresh", type=float, default=0.2)
@@ -135,6 +141,7 @@ def format_run_config(args: argparse.Namespace) -> str:
         f"regenhance_mb={args.regenhance_mb_size} "
         f"regenhance_sr_batch={args.regenhance_sr_batch_size} "
         f"cpu_threads={args.cpu_threads if args.cpu_threads else 'default'} "
+        f"proposal_threads_per_camera={args.proposal_threads_per_camera} "
         f"latency_fps={args.latency_fps} "
         f"cameras={','.join(args.cameras) if args.cameras else 'all'} "
         f"sr_model={args.sr_model} "

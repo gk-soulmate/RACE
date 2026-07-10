@@ -448,6 +448,7 @@ class GOPOrchestrator:
             worker_stats_by_camera[cam_id] = {
                 "worker_total_seconds": float(stats.get("worker_total_seconds", 0.0)),
                 "worker_total_with_put_seconds": float(stats.get("worker_total_with_put_seconds", 0.0)),
+                "cpu_threads": int(stats.get("cpu_threads", 1)),
                 "decode_seconds": float(stats.get("decode_seconds", 0.0)),
                 "shm_write_seconds": float(stats.get("shm_write_seconds", 0.0)),
                 "proposal_process_seconds": float(stats.get("proposal_process_seconds", 0.0)),

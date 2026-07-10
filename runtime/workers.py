@@ -189,7 +189,8 @@ def _camera_proposal_worker_main(
 ) -> None:
     """Worker process loop for one camera."""
 
-    cv2.setNumThreads(1)
+    worker_threads = max(1, int(cfg.get("proposal_worker_threads", 1)))
+    cv2.setNumThreads(worker_threads)
     cv2.setUseOptimized(True)
     cv2.ocl.setUseOpenCL(False)
 
@@ -298,6 +299,7 @@ def _camera_proposal_worker_main(
                     "worker_total_seconds": time.time() - worker_started,
                     "num_proposals": num_proposals,
                     "frame_bytes": frame_bytes,
+                    "cpu_threads": worker_threads,
                     "bgsub_seconds": bgsub_time,
                     "gray_seconds": gray_time,
                     "mog2_seconds": mog2_time,

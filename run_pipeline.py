@@ -180,7 +180,10 @@ def main() -> None:
     print(format_run_config(args), flush=True)
 
     matcher = ProposalMatcher(homography_loader)
-    proposal_generator = OnlineProposalGenerator(camera_ids)
+    proposal_generator = OnlineProposalGenerator(
+        camera_ids,
+        cfg={"proposal_worker_threads": args.proposal_threads_per_camera},
+    )
 
     cuda.init()
     try:
